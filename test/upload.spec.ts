@@ -1,0 +1,580 @@
+// @license
+// Copyright (c) rljson
+//
+// Use of this source code is governed by terms that can be
+// found in the LICENSE file in the root of this package.
+
+import { BsMem } from '@rljson/bs';
+import { MissingRows } from '@rljson/db';
+import { hip } from '@rljson/hash';
+import { createSocketPair, Io, IoMem } from '@rljson/io';
+import { Json } from '@rljson/json';
+import { Layer, Revision, Rljson, Route } from '@rljson/rljson';
+import { Client, GateAnswer, Server, uploadLimits } from '@rljson/server';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { revisionsTableCfg, upload, UploadTarget } from '../src/upload.ts';
+import { Uploader } from '../src/uploader.ts';
+import {
+  Catalog,
+  catalog,
+  catalog2025,
+  catalog2026,
+  catalogCfgs,
+} from './catalog.ts';
+
+// .............................................................................
+let uploader: Uploader;
+let master: Server;
+let masterIo: Io;
+let tearDowns: (() => Promise<void> | void)[];
+
+beforeEach(async () => {
+  ({ uploader, master, masterIo } = await Uploader.example());
+  tearDowns = [() => uploader.client.tearDown(), () => master.tearDown()];
+});
+
+afterEach(async () => {
+  for (const tearDown of tearDowns.reverse()) await tearDown();
+});
+
+const rowsOf = async (io: Io, table: string): Promise<Json[]> =>
+  ((await io.dumpTable({ table }))[table] as { _data: Json[] })._data;
+
+const openIo = async (): Promise<IoMem> => {
+  const io = new IoMem();
+  await io.init();
+  await io.isReady();
+  return io;
+};
+
+/**
+ * A second uploader on the same master, with a local store of its own.
+ * @returns The uploader.
+ */
+const secondUploader = async (): Promise<Uploader> => {
+  const [masterSide, clientSide] = createSocketPair();
+  masterSide.connect();
+  await master.addSocket(masterSide);
+  const local = await openIo();
+  const client = new Client(
+    clientSide,
+    local,
+    new BsMem(),
+    Route.fromFlat('catalogs'),
+  );
+  await client.init();
+  tearDowns.push(() => client.tearDown());
+  return new Uploader({ client, local });
+};
+
+const uploadVersion = (
+  data: Catalog,
+  version: number,
+  by: Uploader = uploader,
+) =>
+  by.upload(data.rljson, {
+    table: 'catalogs',
+    ref: data.ref,
+    id: 'velora',
+    version,
+    timestamp: 1_000 * version,
+  });
+
+/**
+ * The target of the example uploader, with an announce that can be changed.
+ * @param announce - Replaces the announce of the client.
+ * @returns The target.
+ */
+const targetOf = (
+  announce: (
+    ref: string,
+    real: (ref: string) => Promise<GateAnswer>,
+  ) => Promise<GateAnswer>,
+): UploadTarget => {
+  const client = uploader.client;
+  return {
+    hub: client.peerStores.io!,
+    local: (uploader as unknown as { _options: { local: Io } })._options.local,
+    announce: (ref) => announce(ref, (r) => client.announce(r)),
+    limits: uploader.limits,
+  };
+};
+
+// .............................................................................
+describe('upload', () => {
+  describe('the first version', () => {
+    it('sends everything and writes a revision', async () => {
+      const data = catalog2025();
+      const result = await uploadVersion(data, 1);
+
+      expect(result.messages).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(result.ref).toBe(data.ref);
+      expect(result.predecessor).toBeUndefined();
+      expect(result.rowsSent).toBe(7);
+      expect(result.bytesSent).toBeGreaterThan(0);
+      expect(await new MissingRows(masterIo).holds(data.ref)).toBe(true);
+
+      const revisions = (await rowsOf(masterIo, 'revisions')) as Revision[];
+      expect(revisions).toEqual([
+        expect.objectContaining({
+          table: 'catalogs',
+          id: 'velora',
+          predecessor: '',
+          successor: data.ref,
+          version: 1,
+          timestamp: 1_000,
+          _hash: result.revision,
+        }),
+      ]);
+    });
+
+    it('relays the ref to the other clients of the master', async () => {
+      const relayed: string[] = [];
+      const [masterSide, observer] = createSocketPair();
+      masterSide.connect();
+      await master.addSocket(masterSide);
+      observer.on('/catalogs', (payload: { r: string }) =>
+        relayed.push(payload.r),
+      );
+
+      const data = catalog2025();
+      await uploadVersion(data, 1);
+
+      expect(relayed).toEqual([data.ref]);
+    });
+  });
+
+  describe('the next version', () => {
+    it('is derived against the predecessor and sends the difference', async () => {
+      const first = await uploadVersion(catalog2025(), 1);
+      const before = catalog2025();
+      const result = await uploadVersion(catalog2026(), 2);
+
+      expect(result.messages).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(result.predecessor).toBe(before.ref);
+      expect(result.rowsSent).toBeLessThan(first.rowsSent + 2);
+      expect(await new MissingRows(masterIo).holds(result.ref!)).toBe(true);
+
+      const layers = (await rowsOf(masterIo, 'priceLayers')) as Layer[];
+      const derived = layers.find((layer) => layer.base === before.layer)!;
+      expect(Object.keys(derived.add).filter((k) => !k.startsWith('_')))
+        .toEqual(['taycan', 'ex90']);
+      expect(
+        Object.keys(derived.remove ?? {}).filter((k) => !k.startsWith('_')),
+      ).toEqual(['cayenne']);
+
+      const revisions = (await rowsOf(masterIo, 'revisions')) as Revision[];
+      expect(revisions.find((r) => r.version === 2)).toMatchObject({
+        predecessor: before.ref,
+        successor: result.ref,
+      });
+    });
+
+    it('takes the next lower version, not the newest', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const three = await uploadVersion(catalog2026(), 3);
+      const two = await uploadVersion(catalog2026(), 2);
+
+      expect(three.predecessor).toBe(catalog2025().ref);
+      expect(two.ok).toBe(true);
+      expect(two.predecessor).toBe(catalog2025().ref);
+      expect(two.ref).toBe(three.ref);
+    });
+
+    it('takes the highest of several lower versions', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const two = await uploadVersion(catalog2026(), 2);
+      const three = await uploadVersion(
+        catalog({ taycan: 120, ex90: 95 }),
+        3,
+      );
+
+      expect(three.ok).toBe(true);
+      expect(three.predecessor).toBe(two.ref);
+    });
+
+    it('reads the predecessor down into an empty local store', async () => {
+      await uploadVersion(catalog2025(), 1);
+      // A table of the master the new data does not use
+      await masterIo.createOrExtendTable({
+        tableCfg: { ...catalogCfgs()[1]!, key: 'notes', _hash: undefined },
+      });
+      const fresh = await secondUploader();
+
+      const result = await uploadVersion(catalog2026(), 2, fresh);
+
+      expect(result.messages).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(result.predecessor).toBe(catalog2025().ref);
+      expect(await new MissingRows(masterIo).holds(result.ref!)).toBe(true);
+    });
+
+    it('sends nothing when the data equals its predecessor', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const result = await uploadVersion(catalog2025(), 2);
+
+      expect(result).toEqual({
+        ok: true,
+        rowsSent: 0,
+        bytesSent: 0,
+        messages: [
+          `The data equals its predecessor "${catalog2025().ref}". ` +
+            'Nothing was sent.',
+        ],
+      });
+    });
+
+    it('refuses a version the master has', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const result = await uploadVersion(catalog2026(), 1);
+
+      expect(result.ok).toBe(false);
+      expect(result.messages).toEqual([
+        `Version 1 of "velora" is on the master already ` +
+          `("${catalog2025().ref}"). Upload a new version.`,
+      ]);
+    });
+
+    it('ignores revisions without a version', async () => {
+      const unversioned = hip({
+        table: 'catalogs',
+        predecessor: 'p',
+        successor: 's',
+        timestamp: 1,
+        id: 'velora',
+      });
+      await masterIo.write({
+        data: {
+          revisions: { _type: 'revisions', _data: [unversioned] },
+        } as Rljson,
+      });
+
+      const result = await uploadVersion(catalog2025(), 1);
+
+      expect(result.predecessor).toBeUndefined();
+      expect(result.ok).toBe(true);
+    });
+  });
+
+  describe('a revisions table of its own', () => {
+    it('is created on the master with a version column', async () => {
+      const data = catalog2025();
+      const before = Date.now();
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 1,
+        revisionsTable: 'catalogRevisions',
+      });
+
+      expect(result.ok).toBe(true);
+      const [revision] = (await rowsOf(
+        masterIo,
+        'catalogRevisions',
+      )) as Revision[];
+      expect(revision!.version).toBe(1);
+      expect(revision!.timestamp).toBeGreaterThanOrEqual(before);
+    });
+  });
+
+  describe('without a version', () => {
+    it('sends everything and writes no revision', async () => {
+      const data = catalog2025();
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.revision).toBeUndefined();
+      expect(await rowsOf(masterIo, 'revisions')).toEqual([]);
+    });
+  });
+
+  describe('data without table definitions', () => {
+    it('uses the definitions the local store has', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const data = catalog2026();
+      const rows = { ...data.rljson } as Record<string, unknown>;
+      delete rows['tableCfgs'];
+
+      const result = await uploader.upload(rows as Rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 2,
+      });
+
+      expect(result.messages).toEqual([]);
+      expect(result.ok).toBe(true);
+    });
+  });
+
+  describe('refuses before anything is sent', () => {
+    it('invalid data, in plain sentences', async () => {
+      const data = catalog2025();
+      const rljson = {
+        ...data.rljson,
+        priceLayers: { _type: 'layers', _data: [] },
+      } as unknown as Rljson;
+
+      const result = await uploader.upload(rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.rowsSent).toBe(0);
+      expect(result.messages[0]).toMatch(/^Some /);
+    });
+
+    it('a ref the data does not contain', async () => {
+      const result = await uploader.upload(catalog2025().rljson, {
+        table: 'catalogs',
+        ref: 'unknown',
+      });
+
+      expect(result.messages).toEqual([
+        'The data has no row "unknown" in table "catalogs". ' +
+          'Name a row the data contains.',
+      ]);
+    });
+
+    it('a table the data does not contain', async () => {
+      const result = await uploader.upload(catalog2025().rljson, {
+        table: 'unknownTable',
+        ref: 'unknown',
+      });
+
+      expect(result.ok).toBe(false);
+    });
+
+    it('a version that is not a whole number', async () => {
+      const data = catalog2025();
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 1.5,
+      });
+
+      expect(result.messages).toEqual([
+        'The version 1.5 is not a whole number. Give a whole number.',
+      ]);
+    });
+
+    it('a version without an id', async () => {
+      const data = catalog2025();
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        version: 1,
+      });
+
+      expect(result.messages[0]).toMatch(/^A version needs the id/);
+    });
+
+    it('a row larger than the master accepts', async () => {
+      const { uploader: small, master: smallMaster } = await Uploader.example(
+        { limits: { maxRowBytes: 50 } },
+      );
+      tearDowns.push(
+        () => small.client.tearDown(),
+        () => smallMaster.tearDown(),
+      );
+      const data = catalog2025();
+
+      const result = await small.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.messages[0]).toMatch(
+        /^Row ".*" of table ".*" has \d+ bytes; the master accepts at most 50/,
+      );
+    });
+  });
+
+  describe('a master that lacks the predecessor', () => {
+    const revisionTo = async (successor: string) => {
+      await masterIo.createOrExtendTable({
+        tableCfg: revisionsTableCfg('revisions'),
+      });
+      await masterIo.write({
+        data: {
+          revisions: {
+            _type: 'revisions',
+            _data: [
+              hip({
+                table: 'catalogs',
+                predecessor: '',
+                successor,
+                timestamp: 1,
+                id: 'velora',
+                version: 1,
+              }),
+            ],
+          },
+        } as Rljson,
+      });
+    };
+
+    it('stops when the predecessor is not there at all', async () => {
+      await revisionTo('lost');
+      const result = await uploadVersion(catalog2026(), 2);
+
+      expect(result.messages).toEqual([
+        'The master lacks the predecessor "lost". ' +
+          'Upload the predecessor first.',
+      ]);
+    });
+
+    it('stops when rows under the predecessor are missing', async () => {
+      const before = catalog2025();
+      for (const tableCfg of catalogCfgs()) {
+        await masterIo.createOrExtendTable({ tableCfg });
+      }
+      await masterIo.write({
+        data: { catalogs: before.rljson['catalogs'] } as Rljson,
+      });
+      await revisionTo(before.ref);
+
+      const result = await uploadVersion(catalog2026(), 2, await secondUploader());
+
+      expect(result.ok).toBe(false);
+      expect(result.messages[0]).toMatch(
+        /^The master lacks 1 rows of table ".*" under the predecessor/,
+      );
+    });
+  });
+
+  describe('the answer of the master', () => {
+    it('sends the rows the master reports missing, then announces again', async () => {
+      const data = catalog2025();
+      let first = true;
+      const target = targetOf(async (ref, real) => {
+        if (!first) return real(ref);
+        first = false;
+        return {
+          r: ref,
+          held: false,
+          missing: [{ table: 'catalogs', hash: data.ref }],
+        };
+      });
+
+      const result = await upload(target, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.rowsSent).toBe(7);
+    });
+
+    it('stops when the master keeps reporting rows missing', async () => {
+      const data = catalog2025();
+      const target = targetOf(async (ref) => ({
+        r: ref,
+        held: false,
+        missing: [],
+      }));
+
+      const result = await upload(target, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.messages).toEqual([
+        `The master still lacks rows under "${data.ref}" after 5 ` +
+          'announcements.',
+      ]);
+    });
+
+    it('stops with the error of the master', async () => {
+      const data = catalog2025();
+      const target = targetOf(async (ref) => ({
+        r: ref,
+        held: false,
+        error: 'archive down',
+      }));
+
+      const result = await upload(target, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.messages).toEqual([
+        `The master did not take "${data.ref}": archive down`,
+      ]);
+    });
+
+    it('reports what the master refused', async () => {
+      const data = catalog2025();
+      await masterIo.createOrExtendTable({
+        tableCfg: { ...catalogCfgs()[1]!, isHead: true, _hash: undefined },
+      });
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.messages[0]).toMatch(
+        /Table "prices" exists with a different definition/,
+      );
+    });
+
+    it('turns other errors into a message', async () => {
+      const data = catalog2025();
+      const target: UploadTarget = {
+        ...targetOf((ref, real) => real(ref)),
+        announce: () => Promise.reject('gone'),
+      };
+
+      const result = await upload(target, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.messages).toEqual(['gone']);
+    });
+
+    it('says so when an error carries nothing', async () => {
+      const data = catalog2025();
+      const target: UploadTarget = {
+        ...targetOf((ref, real) => real(ref)),
+        announce: () => Promise.reject(undefined),
+      };
+
+      const result = await upload(target, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+      });
+
+      expect(result.messages).toEqual(['undefined']);
+    });
+  });
+});
+
+// .............................................................................
+describe('revisionsTableCfg', () => {
+  it('has a version column', () => {
+    const cfg = revisionsTableCfg('catalogRevisions');
+    expect(cfg.key).toBe('catalogRevisions');
+    expect(cfg.columns.map((column) => column.key)).toContain('version');
+  });
+});
+
+// .............................................................................
+describe('uploadLimits of the example', () => {
+  it('are the defaults of the master', () => {
+    expect(uploader.limits).toEqual(uploadLimits());
+  });
+});

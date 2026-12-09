@@ -1,5 +1,7 @@
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@rljson/*'
 overrides:
   "@rljson\/db": link:./.gg/ts_links/@rljson/db
   "@rljson\/io": link:./.gg/ts_links/@rljson/io

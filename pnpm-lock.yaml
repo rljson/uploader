@@ -175,6 +175,9 @@ importers:
 
   .:
     dependencies:
+      '@rljson/bs':
+        specifier: link:.gg/ts_links/@rljson/bs
+        version: link:.gg/ts_links/@rljson/bs
       '@rljson/db':
         specifier: link:.gg/ts_links/@rljson/db
         version: link:.gg/ts_links/@rljson/db
@@ -200,9 +203,6 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0)
-      '@rljson/bs':
-        specifier: link:.gg/ts_links/@rljson/bs
-        version: link:.gg/ts_links/@rljson/bs
       '@rljson/dna-rljson':
         specifier: ^0.4.0
         version: 0.4.0
