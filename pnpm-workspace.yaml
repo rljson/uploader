@@ -10,3 +10,4 @@ overrides:
   "@rljson\/converter": link:./.gg/ts_links/@rljson/converter
   "@rljson\/server": link:./.gg/ts_links/@rljson/server
   "@rljson\/bs": link:./.gg/ts_links/@rljson/bs
+  "@rljson\/io-sqlite-node": link:./.gg/ts_links/@rljson/io-sqlite-node
