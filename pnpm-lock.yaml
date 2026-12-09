@@ -162,13 +162,47 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@rljson/db': link:./.gg/ts_links/@rljson/db
+  '@rljson/io': link:./.gg/ts_links/@rljson/io
+  '@rljson/rljson': link:./.gg/ts_links/@rljson/rljson
+  '@rljson/validate': link:./.gg/ts_links/@rljson/validate
+  '@rljson/converter': link:./.gg/ts_links/@rljson/converter
+  '@rljson/server': link:./.gg/ts_links/@rljson/server
+  '@rljson/bs': link:./.gg/ts_links/@rljson/bs
+
 importers:
 
   .:
+    dependencies:
+      '@rljson/db':
+        specifier: link:.gg/ts_links/@rljson/db
+        version: link:.gg/ts_links/@rljson/db
+      '@rljson/hash':
+        specifier: 0.0.22
+        version: 0.0.22
+      '@rljson/io':
+        specifier: link:.gg/ts_links/@rljson/io
+        version: link:.gg/ts_links/@rljson/io
+      '@rljson/json':
+        specifier: 0.0.23
+        version: 0.0.23
+      '@rljson/rljson':
+        specifier: link:.gg/ts_links/@rljson/rljson
+        version: link:.gg/ts_links/@rljson/rljson
+      '@rljson/server':
+        specifier: link:.gg/ts_links/@rljson/server
+        version: link:.gg/ts_links/@rljson/server
+      '@rljson/validate':
+        specifier: link:.gg/ts_links/@rljson/validate
+        version: link:.gg/ts_links/@rljson/validate
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0)
+      '@rljson/bs':
+        specifier: link:.gg/ts_links/@rljson/bs
+        version: link:.gg/ts_links/@rljson/bs
       '@rljson/dna-rljson':
         specifier: ^0.4.0
         version: 0.4.0
@@ -358,6 +392,14 @@ packages:
   '@rljson/dna-rljson@0.4.0':
     resolution: {integrity: sha512-w5RpVjRv0719GBvotxmmMLyMgLF2UApbJx03ElkITJspjA9Prtf1y/mpPY3AqGpv0+q4UmxKesDUKRcGZpHGLA==}
     engines: {node: '>=22'}
+
+  '@rljson/hash@0.0.22':
+    resolution: {integrity: sha512-TP9TPKeE4ksyRy4q7EUOyETLrqH9Vbk7PzT8nCosDV6d8p+17TwPlL2tPqDqchBzSvKy8cRB9az7oZ27L6i9kg==}
+    engines: {node: '>=22.14.0'}
+
+  '@rljson/json@0.0.23':
+    resolution: {integrity: sha512-ViYo8zx0z/SomjpS2f+xK+tS7HTwZI1HzRarHpXO3spVjpaF+GKCa7HgDXoV/Wc+zsliDzo8wz7S5NFb0yZaow==}
+    engines: {node: '>=22.14.0'}
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     resolution: {integrity: sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q==}
@@ -1392,6 +1434,12 @@ snapshots:
       '@ggdna/dna-install': 0.5.0
       '@ggdna/dna-readme': 0.5.0
       '@ggdna/dna-translate': 0.6.0
+
+  '@rljson/hash@0.0.22':
+    dependencies:
+      '@rljson/json': 0.0.23
+
+  '@rljson/json@0.0.23': {}
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     optional: true
