@@ -62,7 +62,20 @@ export interface UploadOptions {
 
   /** The timestamp of the revision. Default: now. */
   timestamp?: number;
+
+  /**
+   * Checks and plans only: validates the data, reads the predecessor down
+   * and works out what would be sent, but sends nothing.
+   */
+  check?: boolean;
 }
+
+// .............................................................................
+/**
+ * Why an upload failed: `data` when the data or the options are not valid,
+ * `master` when the master refused the upload or could not be reached.
+ */
+export type UploadFailure = 'data' | 'master';
 
 // .............................................................................
 /** What an upload did. */
@@ -85,13 +98,30 @@ export interface UploadResult {
   /** The bytes sent, as JSON. */
   bytesSent: number;
 
+  /** The rows the plan holds: sent, or to be sent with the option check. */
+  rowsPlanned: number;
+
+  /** The bytes of the plan, as JSON. */
+  bytesPlanned: number;
+
+  /** Why the upload failed; only when ok is false. */
+  failure?: UploadFailure;
+
   /** One plain sentence per problem or notice. */
   messages: string[];
 }
 
 // .............................................................................
 /** Stops an upload with a message for the user. */
-class UploadStop extends Error {}
+class UploadStop extends Error {
+  constructor(
+    message: string,
+    /** Why the upload stopped. */
+    readonly failure: UploadFailure = 'master',
+  ) {
+    super(message);
+  }
+}
 
 /** The most announcements of one ref. */
 const maxAnnouncements = 5;
@@ -134,9 +164,7 @@ export const revisionsTableCfg = (key: string): TableCfg => {
  * @returns The definitions by table.
  */
 const _tableCfgs = async (io: Io): Promise<Map<string, TableCfg>> =>
-  new Map(
-    (await new IoTools(io).tableCfgs()).map((cfg) => [cfg.key, cfg]),
-  );
+  new Map((await new IoTools(io).tableCfgs()).map((cfg) => [cfg.key, cfg]));
 
 // #############################################################################
 /**
@@ -147,6 +175,8 @@ const _tableCfgs = async (io: Io): Promise<Map<string, TableCfg>> =>
 class Upload {
   private _rowsSent = 0;
   private _bytesSent = 0;
+  private _rowsPlanned = 0;
+  private _bytesPlanned = 0;
   private readonly _revisionsTable: string;
 
   constructor(
@@ -171,15 +201,34 @@ class Upload {
         ? ref
         : await this._derive(table, predecessor, ref);
     if (derived === predecessor) {
-      return this._result(true, [
-        `The data equals its predecessor "${predecessor}". Nothing was sent.`,
-      ]);
+      return {
+        ...this._result(true, [
+          `The data equals its predecessor "${predecessor}". Nothing was sent.`,
+        ]),
+        ref: derived,
+        predecessor,
+      };
     }
 
-    const rows = tableRows(await rowsBetween(this._target.local, derived, predecessor));
+    const rows = tableRows(
+      await rowsBetween(this._target.local, derived, predecessor),
+    );
     const revision = await this._revision(predecessor, derived);
     if (revision) rows.push(revision);
     this._refuseOversized(rows);
+
+    const batches = cutBatches(rows, this._target.limits);
+    this._rowsPlanned = rows.length;
+    this._bytesPlanned = batches.reduce((sum, b) => sum + jsonBytes(b), 0);
+    if (this._options.check) {
+      return {
+        ...this._result(true, [
+          `The check found ${rows.length} rows to send. Nothing was sent.`,
+        ]),
+        ref: derived,
+        ...(predecessor === undefined ? {} : { predecessor }),
+      };
+    }
 
     await this._createTables(rows);
     await this._send(rows);
@@ -200,12 +249,19 @@ class Upload {
    * @param messages - The messages.
    * @returns The result.
    */
-  _result(ok: boolean, messages: string[]): UploadResult {
+  _result(
+    ok: boolean,
+    messages: string[],
+    failure?: UploadFailure,
+  ): UploadResult {
     return {
       ok,
       rowsSent: this._rowsSent,
       bytesSent: this._bytesSent,
+      rowsPlanned: this._rowsPlanned,
+      bytesPlanned: this._bytesPlanned,
       messages,
+      ...(failure ? { failure } : {}),
     };
   }
 
@@ -218,13 +274,14 @@ class Upload {
     const { table, ref, version, id } = this._options;
 
     const invalid = validationMessages(await validate(rljson));
-    if (invalid.length > 0) throw new UploadStop(invalid.join('\n'));
+    if (invalid.length > 0) throw new UploadStop(invalid.join('\n'), 'data');
 
     const rows = (rljson[table] as { _data?: Json[] } | undefined)?._data;
     if (!rows?.some((row) => row['_hash'] === ref)) {
       throw new UploadStop(
         `The data has no row "${ref}" in table "${table}". ` +
           'Name a row the data contains.',
+        'data',
       );
     }
 
@@ -232,12 +289,14 @@ class Upload {
       if (!Number.isInteger(version) || version < 0) {
         throw new UploadStop(
           `The version ${version} is not a whole number. Give a whole number.`,
+          'data',
         );
       }
       if (id === undefined) {
         throw new UploadStop(
           'A version needs the id the revisions name, e.g. "velora-cars". ' +
             'Give the option id.',
+          'data',
         );
       }
     }
@@ -252,7 +311,9 @@ class Upload {
    */
   private _refuseOversized(rows: TableRow[]) {
     const oversized = oversizedRows(rows, this._target.limits);
-    if (oversized.length > 0) throw new UploadStop(oversized.join('\n'));
+    if (oversized.length > 0) {
+      throw new UploadStop(oversized.join('\n'), 'data');
+    }
   }
 
   // ...........................................................................
@@ -391,7 +452,9 @@ class Upload {
 
   // ...........................................................................
   /**
-   * Writes the revision of the upload into the local store.
+   * The revision of the upload. It is sent, but never kept in the local
+   * store: reads through the master reach its connected clients too, so a
+   * revision kept here would look like one the master has.
    * @param predecessor - The ref of the predecessor, if any.
    * @param successor - The ref of the derived row.
    * @returns The revision with its table, or undefined without a version.
@@ -403,6 +466,8 @@ class Upload {
     const { table, id, version, timestamp } = this._options;
     if (version === undefined) return undefined;
 
+    // The definition of the table is kept: the tables are created on the
+    // master with the local definitions
     const { local } = this._target;
     if (!(await local.tableExists(this._revisionsTable))) {
       await local.createOrExtendTable({
@@ -417,11 +482,6 @@ class Upload {
       timestamp: timestamp ?? Date.now(),
       id: id!,
       version,
-    });
-    await local.write({
-      data: {
-        [this._revisionsTable]: { _data: [revision], _type: 'revisions' },
-      } as Rljson,
     });
     const row: TableRow = {
       table: this._revisionsTable,
@@ -537,6 +597,7 @@ export const upload = async (
   try {
     return await run.run(rljson);
   } catch (error) {
-    return run._result(false, [_messageOf(error)]);
+    const failure = error instanceof UploadStop ? error.failure : 'master';
+    return run._result(false, [_messageOf(error)], failure);
   }
 };

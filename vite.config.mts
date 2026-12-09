@@ -17,9 +17,10 @@ export default defineConfig({
   plugins: [dts({ include: ['src'] })],
   build: {
     lib: {
-      entry: 'src/index.ts',
+      // The library and the program rljson-upload of the field bin
+      entry: { uploader: 'src/index.ts', bin: 'src/bin.ts' },
       formats: ['es'],
-      fileName: 'uploader',
+      fileName: (_format, name) => `${name}.js`,
     },
     rollupOptions: {
       external: [

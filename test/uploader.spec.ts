@@ -22,7 +22,7 @@ describe('Uploader', () => {
     });
 
     expect(result.ok).toBe(true);
-    await uploader.client.tearDown();
+    await uploader.close();
     await master.tearDown();
   });
 

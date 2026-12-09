@@ -10,12 +10,15 @@ found in the LICENSE file in the root of this package.
 
 ## Files
 
-| File              | Holds                                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/uploader.ts` | `Uploader`: an upload on a connected `Client`, and `example()` with a master in memory                                                           |
-| `src/upload.ts`   | `upload(target, rljson, options)`: the steps of one upload against an `UploadTarget` (`hub`, `local`, `announce`, `limits`); `revisionsTableCfg` |
-| `src/batches.ts`  | `tableRows`, `oversizedRows`, `cutBatches`: rows with their tables, the size check and the batches below the limits                              |
-| `src/messages.ts` | `validationMessages`: the errors of `@rljson/validate` as plain sentences                                                                        |
+| File                   | Holds                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/uploader.ts`      | `Uploader`: an upload on a connected `Client`; `connect()` by URL with a SQLite store in a data folder; `example()` with a master in memory      |
+| `src/cli.ts`           | `runCli(args, env)`: the command line, its options, exit codes and report; `CliEnv` lets tests replace files, output and the connection          |
+| `src/bin.ts`           | The program `rljson-upload` (field `bin`): `runCli` on the arguments of the process                                                              |
+| `scripts/build-exe.js` | Bundles `src/bin.ts` into one CommonJS file and builds a Node single executable from it, `exe/rljson-upload`                                     |
+| `src/upload.ts`        | `upload(target, rljson, options)`: the steps of one upload against an `UploadTarget` (`hub`, `local`, `announce`, `limits`); `revisionsTableCfg` |
+| `src/batches.ts`       | `tableRows`, `oversizedRows`, `cutBatches`: rows with their tables, the size check and the batches below the limits                              |
+| `src/messages.ts`      | `validationMessages`: the errors of `@rljson/validate` as plain sentences                                                                        |
 
 ## The target
 
@@ -47,3 +50,15 @@ rows and bytes sent so far.
   so a relayed ref always has its revision on the master
 - Reading the predecessor down stops only when nothing is missing or the
   master lacks a row: every round adds rows, so it ends
+- The revision row is sent, but never kept in the local store: a read
+  through the master reaches its connected clients too, so a revision kept
+  locally would look like one the master has, and a check or a failed
+  upload would block the next upload of the same version
+- `check` runs every step up to the plan, reading from the master, and
+  sends nothing; `rowsPlanned` and `bytesPlanned` are what the upload would
+  send
+- Failures are `data` (validation, options, row sizes) or `master`
+  (refused, unreachable, any other error); the command line exits `1` or
+  `2` for them
+- The executable is a Node single executable (SEA): the local store uses
+  `node:sqlite`, so there is no native module to ship

@@ -161,8 +161,9 @@ describe('upload', () => {
 
       const layers = (await rowsOf(masterIo, 'priceLayers')) as Layer[];
       const derived = layers.find((layer) => layer.base === before.layer)!;
-      expect(Object.keys(derived.add).filter((k) => !k.startsWith('_')))
-        .toEqual(['taycan', 'ex90']);
+      expect(
+        Object.keys(derived.add).filter((k) => !k.startsWith('_')),
+      ).toEqual(['taycan', 'ex90']);
       expect(
         Object.keys(derived.remove ?? {}).filter((k) => !k.startsWith('_')),
       ).toEqual(['cayenne']);
@@ -188,10 +189,7 @@ describe('upload', () => {
     it('takes the highest of several lower versions', async () => {
       await uploadVersion(catalog2025(), 1);
       const two = await uploadVersion(catalog2026(), 2);
-      const three = await uploadVersion(
-        catalog({ taycan: 120, ex90: 95 }),
-        3,
-      );
+      const three = await uploadVersion(catalog({ taycan: 120, ex90: 95 }), 3);
 
       expect(three.ok).toBe(true);
       expect(three.predecessor).toBe(two.ref);
@@ -219,8 +217,12 @@ describe('upload', () => {
 
       expect(result).toEqual({
         ok: true,
+        ref: catalog2025().ref,
+        predecessor: catalog2025().ref,
         rowsSent: 0,
         bytesSent: 0,
+        rowsPlanned: 0,
+        bytesPlanned: 0,
         messages: [
           `The data equals its predecessor "${catalog2025().ref}". ` +
             'Nothing was sent.',
@@ -233,6 +235,7 @@ describe('upload', () => {
       const result = await uploadVersion(catalog2026(), 1);
 
       expect(result.ok).toBe(false);
+      expect(result.failure).toBe('master');
       expect(result.messages).toEqual([
         `Version 1 of "velora" is on the master already ` +
           `("${catalog2025().ref}"). Upload a new version.`,
@@ -257,6 +260,55 @@ describe('upload', () => {
 
       expect(result.predecessor).toBeUndefined();
       expect(result.ok).toBe(true);
+    });
+  });
+
+  describe('the option check', () => {
+    it('plans the difference and sends nothing', async () => {
+      const first = await uploadVersion(catalog2025(), 1);
+      const data = catalog2026();
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 2,
+        timestamp: 2_000,
+        check: true,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.failure).toBeUndefined();
+      expect(result.predecessor).toBe(first.ref);
+      expect(result.rowsSent).toBe(0);
+      expect(result.rowsPlanned).toBeGreaterThan(0);
+      expect(result.bytesPlanned).toBeGreaterThan(0);
+      expect(result.revision).toBeUndefined();
+      expect(result.messages).toEqual([
+        `The check found ${result.rowsPlanned} rows to send. Nothing was sent.`,
+      ]);
+      expect(await new MissingRows(masterIo).holds(result.ref!)).toBe(false);
+      expect(await rowsOf(masterIo, 'revisions')).toHaveLength(1);
+
+      // The real upload sends what the check planned
+      const sent = await uploadVersion(data, 2);
+      expect(sent.rowsPlanned).toBe(result.rowsPlanned);
+      expect(sent.rowsSent).toBe(result.rowsPlanned);
+      expect(sent.bytesSent).toBe(result.bytesPlanned);
+    });
+
+    it('plans the first version without a predecessor', async () => {
+      const data = catalog2025();
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        check: true,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.predecessor).toBeUndefined();
+      // One row less than with a version: no revision row
+      expect(result.rowsPlanned).toBe(6);
     });
   });
 
@@ -329,6 +381,7 @@ describe('upload', () => {
       });
 
       expect(result.ok).toBe(false);
+      expect(result.failure).toBe('data');
       expect(result.rowsSent).toBe(0);
       expect(result.messages[0]).toMatch(/^Some /);
     });
@@ -380,9 +433,9 @@ describe('upload', () => {
     });
 
     it('a row larger than the master accepts', async () => {
-      const { uploader: small, master: smallMaster } = await Uploader.example(
-        { limits: { maxRowBytes: 50 } },
-      );
+      const { uploader: small, master: smallMaster } = await Uploader.example({
+        limits: { maxRowBytes: 50 },
+      });
       tearDowns.push(
         () => small.client.tearDown(),
         () => smallMaster.tearDown(),
@@ -395,6 +448,7 @@ describe('upload', () => {
       });
 
       expect(result.ok).toBe(false);
+      expect(result.failure).toBe('data');
       expect(result.messages[0]).toMatch(
         /^Row ".*" of table ".*" has \d+ bytes; the master accepts at most 50/,
       );
@@ -445,7 +499,11 @@ describe('upload', () => {
       });
       await revisionTo(before.ref);
 
-      const result = await uploadVersion(catalog2026(), 2, await secondUploader());
+      const result = await uploadVersion(
+        catalog2026(),
+        2,
+        await secondUploader(),
+      );
 
       expect(result.ok).toBe(false);
       expect(result.messages[0]).toMatch(
@@ -509,6 +567,7 @@ describe('upload', () => {
         ref: data.ref,
       });
 
+      expect(result.failure).toBe('master');
       expect(result.messages).toEqual([
         `The master did not take "${data.ref}": archive down`,
       ]);
@@ -544,6 +603,7 @@ describe('upload', () => {
       });
 
       expect(result.messages).toEqual(['gone']);
+      expect(result.failure).toBe('master');
     });
 
     it('says so when an error carries nothing', async () => {

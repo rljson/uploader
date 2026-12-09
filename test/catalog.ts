@@ -78,8 +78,9 @@ export const catalog = (prices: Record<string, number>): Catalog => {
     layers: { priceLayers: ref(layer) },
   });
 
-  const unique = <T extends Json>(rows: T[]) =>
-    [...new Map(rows.map((row) => [ref(row), row])).values()];
+  const unique = <T extends Json>(rows: T[]) => [
+    ...new Map(rows.map((row) => [ref(row), row])).values(),
+  ];
 
   const rljson = {
     tableCfgs: { _type: 'tableCfgs', _data: catalogCfgs() },

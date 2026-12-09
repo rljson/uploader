@@ -13,6 +13,14 @@
   next lower version, and a revision row with the version is written.
 - **`upload(target, rljson, options)`** runs the same against any
   `UploadTarget`.
+- **`Uploader.connect`** opens the connection to a master by URL and a
+  local SQLite store in a data folder; `close()` ends both.
+- **`rljson-upload`**, the command line: uploads a JSON file, `--check`
+  plans without sending, exit codes `0`, `1` for invalid data and `2` for
+  a master that refused or could not be reached. `scripts/build-exe.js`
+  builds it as a Node single executable.
+- The result says `rowsPlanned`, `bytesPlanned` and, when it failed, its
+  `failure`: `data` or `master`.
 - **`validationMessages`** turns the errors of `@rljson/validate` into
   plain sentences; `cutBatches` and `oversizedRows` keep within the limits
   of the master.

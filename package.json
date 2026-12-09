@@ -16,6 +16,9 @@
   "type": "module",
   "main": "dist/uploader.js",
   "types": "dist/index.d.ts",
+  "bin": {
+    "rljson-upload": "dist/bin.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -41,10 +44,12 @@
     "@rljson/db": "0.3.1",
     "@rljson/hash": "0.0.22",
     "@rljson/io": "0.0.92",
+    "@rljson/io-sqlite-node": "1.1.0",
     "@rljson/json": "0.0.23",
     "@rljson/rljson": "0.0.92",
     "@rljson/server": "0.5.1",
-    "@rljson/validate": "0.0.19"
+    "@rljson/validate": "0.0.19",
+    "socket.io-client": "4.8.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -53,6 +58,7 @@
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
+    "socket.io": "4.8.4",
     "typescript": "6",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",

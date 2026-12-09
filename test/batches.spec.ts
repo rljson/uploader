@@ -47,10 +47,7 @@ describe('tableRows', () => {
 
 describe('oversizedRows', () => {
   it('names every row above the limit', () => {
-    const messages = oversizedRows(
-      rows(2),
-      uploadLimits({ maxRowBytes: 50 }),
-    );
+    const messages = oversizedRows(rows(2), uploadLimits({ maxRowBytes: 50 }));
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatch(
       /^Row "h0" of table "notes" has \d+ bytes; the master accepts at most 50\./,

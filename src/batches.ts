@@ -81,7 +81,10 @@ export const oversizedRows = (
  * @param limits - The limits.
  * @returns The batches, each an Rljson object.
  */
-export const cutBatches = (rows: TableRow[], limits: UploadLimits): Rljson[] => {
+export const cutBatches = (
+  rows: TableRow[],
+  limits: UploadLimits,
+): Rljson[] => {
   const maxBytes = limits.maxBatchBytes - batchMargin;
   const batches: Rljson[] = [];
   let batch: Rljson = {};
@@ -91,7 +94,10 @@ export const cutBatches = (rows: TableRow[], limits: UploadLimits): Rljson[] => 
   for (const { table, type, row } of rows) {
     const rowBytes = jsonBytes(row) + 1;
     const added = rowBytes + (batch[table] ? 0 : tableOverhead);
-    if (count > 0 && (count >= limits.maxBatchRows || bytes + added > maxBytes)) {
+    if (
+      count > 0 &&
+      (count >= limits.maxBatchRows || bytes + added > maxBytes)
+    ) {
       batches.push(batch);
       batch = {};
       count = 0;
