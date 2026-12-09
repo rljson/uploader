@@ -219,7 +219,7 @@ importers:
         specifier: ^10.16.0
         version: 10.16.0
       typescript:
-        specifier: ^6.0.3
+        specifier: '6'
         version: 6.0.3
       typescript-eslint:
         specifier: ^8.75.0
