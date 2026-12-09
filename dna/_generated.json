@@ -106,7 +106,7 @@
   "baseVersion": "1.18.0",
   "baseHash": "0x6883da335b415f9d",
   "configHash": "0x4ccc367513307b57",
-  "gitignoreHash": "0x8647d87baae4125b",
+  "gitignoreHash": "0xdd5359199dba8417",
   "instances": [
     {
       "path": ".claude/CLAUDE_dna_gg.md",
@@ -198,7 +198,7 @@
     },
     {
       "path": ".pubignore",
-      "hash": "0x840659a257863f8e"
+      "hash": "0x16886c8d04e1b214"
     },
     {
       "path": "doc/de/guides/architecture-guide.md",
