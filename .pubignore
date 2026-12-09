@@ -1,2 +1,15 @@
+# .gitignore
+node_modules/
+dist/
+coverage/
+.DS_Store
+.gg/*
+!.gg/gg.json
+
+# dna-readme
 /doc/*/guides/
+/doc/*/templates/
+/scripts/
+
+# dna-gg
 /CLAUDE.md
