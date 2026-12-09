@@ -10,6 +10,7 @@ coverage/
 .gg/gg-publish.json
 .gg/pubspec_overrides_backup.yaml
 .gg/pnpm_workspace_backup.yaml
+exe/
 
 # dna-readme
 /doc/*/guides/
