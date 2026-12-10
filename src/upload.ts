@@ -174,6 +174,44 @@ export const revisionsTableCfg = (key: string): TableCfg => {
 const _tableCfgs = async (io: Io): Promise<Map<string, TableCfg>> =>
   new Map((await new IoTools(io).tableCfgs()).map((cfg) => [cfg.key, cfg]));
 
+// .............................................................................
+/**
+ * A copy of an object without its hash.
+ * @param object - The object.
+ * @returns The copy.
+ */
+const _withoutHash = (object: object): Record<string, unknown> => {
+  const copy: Record<string, unknown> = { ...object };
+  delete copy['_hash'];
+  return copy;
+};
+
+// .............................................................................
+/**
+ * The data with every table linked to its definition by key, so that the
+ * validator checks the rows against the columns. A table that names a
+ * definition already keeps it; a table without a definition in the data
+ * stays as it is. The data and a linked table lose their own hashes, which
+ * would no longer match; the hashes of the rows are still checked.
+ * @param rljson - The data.
+ * @returns The linked data; the data itself is not changed.
+ */
+const _linked = (rljson: Rljson): Rljson => {
+  const cfgs = (rljson['tableCfgs'] as { _data?: TableCfg[] } | undefined)
+    ?._data;
+  const byKey = new Map((cfgs ?? []).map((cfg) => [cfg.key, cfg._hash]));
+  // The hash of the data would no longer match either
+  const linked = _withoutHash(rljson);
+  for (const [key, table] of Object.entries(rljson)) {
+    const cfg = byKey.get(key);
+    const content = table as { _tableCfg?: string; _hash?: string };
+    if (cfg === undefined || content._tableCfg !== undefined) continue;
+    // The hash of the table would no longer match; its rows keep theirs
+    linked[key] = { ..._withoutHash(content), _tableCfg: cfg };
+  }
+  return linked as Rljson;
+};
+
 // #############################################################################
 /**
  * One upload: validates the data, reads the predecessor down from the
@@ -281,7 +319,7 @@ class Upload {
   private async _check(rljson: Rljson) {
     const { table, ref, version, id } = this._options;
 
-    const invalid = validationMessages(await validate(rljson));
+    const invalid = validationMessages(await validate(_linked(rljson)));
     if (invalid.length > 0) throw new UploadStop(invalid.join('\n'), 'data');
 
     const rows = (rljson[table] as { _data?: Json[] } | undefined)?._data;

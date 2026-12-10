@@ -22,6 +22,9 @@
   plans without sending, exit codes `0`, `1` for invalid data and `2` for
   a master that refused or could not be reached. `scripts/build-exe.js`
   builds it as a Node single executable.
+- Before validating, every table is linked to its definition by key, so
+  fields a definition does not know and values of the wrong type are
+  refused even when the data does not name its definitions.
 - The result says `rowsPlanned`, `bytesPlanned` and, when it failed, its
   `failure`: `data` or `master`.
 - **`validationMessages`** turns the errors of `@rljson/validate` into

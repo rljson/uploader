@@ -94,8 +94,10 @@ memory, for tests.
 
 ## How it works
 
-1. **Check:** validates the data with `@rljson/validate` and turns every
-   error into a sentence; checks the options and the size of every row
+1. **Check:** links every table of the data to its definition in
+   `tableCfgs` by key, validates the data with `@rljson/validate` and turns
+   every error into a sentence; checks the options and the size of every
+   row
 2. **Import** the data into the local store
 3. **Find the predecessor:** the option `previous`, or else the revision of
    the master with the next lower `version` for the same table and id; a
@@ -119,6 +121,9 @@ See [README.architecture.md](README.architecture.md).
   for the building machine only
 - Validates the uploaded data on its own: references into the predecessor
   must already resolve in the data
+- A missing field is not refused: a column of a table definition cannot be
+  marked as required. Values are not checked for characters; table and
+  column names must be lowerCamelCase
 - The first version gets a revision with an empty `predecessor`
 - A layer row must fit below the master's `maxRowBytes`; large layers are
   not split

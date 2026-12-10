@@ -45,6 +45,10 @@ rows and bytes sent so far.
 
 - The predecessor is the revision with the next lower `version`, not the
   newest revision (`req-upload-old`)
+- Every table is linked to its definition by key before validating, so the
+  rows are checked against the columns even when the data does not name
+  the definitions. The linked copy drops the hashes of the data and of the
+  linked tables, which no longer match; the hashes of the rows are checked
 - `previous` names the predecessor directly and wins over the revisions:
   Rljson data need not have revisions. A version the master has is still
   refused, and the revision written names `previous` as its predecessor

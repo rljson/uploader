@@ -490,6 +490,103 @@ describe('upload', () => {
       expect(result.messages[0]).toMatch(/^Some /);
     });
 
+    describe('rows that do not match their table definition', () => {
+      /**
+       * The catalog of 2025, changed and hashed again.
+       * @param change - Changes the data.
+       * @returns The result of the upload.
+       */
+      const uploadChanged = async (change: (data: Json) => void) => {
+        const data = JSON.parse(JSON.stringify(catalog2025().rljson)) as Json;
+        change(data);
+        const rljson = hip(data, {
+          updateExistingHashes: true,
+          throwOnWrongHashes: false,
+        }) as unknown as Rljson;
+        const cake = (rljson['catalogs'] as { _data: Json[] })._data[0]!;
+        return uploader.upload(rljson, {
+          table: 'catalogs',
+          ref: cake['_hash'] as string,
+        });
+      };
+
+      const pricesOf = (data: Json) =>
+        (data['prices'] as { _data: Json[] })._data;
+
+      const expectRefused = async (
+        result: Awaited<ReturnType<typeof uploadChanged>>,
+        sentence: string,
+      ) => {
+        expect(result.ok).toBe(false);
+        expect(result.failure).toBe('data');
+        expect(result.rowsSent).toBe(0);
+        expect(result.messages).toEqual([
+          expect.stringMatching(new RegExp(`^${sentence}\\. Details: `)),
+        ]);
+        expect(await new MissingRows(masterIo).holds(catalog2025().ref)).toBe(
+          false,
+        );
+      };
+
+      it('a field the definition does not know', async () => {
+        const result = await uploadChanged((data) => {
+          pricesOf(data).push({ price: 1, color: 'red' });
+        });
+        await expectRefused(
+          result,
+          'Some rows have fields the table definition does not know. ' +
+            'Add the columns to the definition or remove the fields',
+        );
+        expect(result.messages[0]).toContain('"column":"color"');
+      });
+
+      it('a value of the wrong type', async () => {
+        const result = await uploadChanged((data) => {
+          pricesOf(data).push({ price: 'cheap' });
+        });
+        await expectRefused(
+          result,
+          'Some rows do not match the columns of their table. ' +
+            'Fix the rows or the table definition',
+        );
+        expect(result.messages[0]).toContain('"column":"price"');
+      });
+
+      it('a column name that is not lowerCamelCase', async () => {
+        const result = await uploadChanged((data) => {
+          pricesOf(data).push({ 'pri ce': 1 });
+        });
+        await expectRefused(
+          result,
+          'Some column names are not written in lowerCamelCase. ' +
+            'Rename the columns',
+        );
+      });
+
+      it('a definition the table names but the data lacks', async () => {
+        const result = await uploadChanged((data) => {
+          (data['prices'] as Json)['_tableCfg'] = 'missingCfg';
+        });
+        await expectRefused(
+          result,
+          'Some tables point to a table definition that is not there. ' +
+            'Add the definition to tableCfgs',
+        );
+      });
+
+      it('a layer that assigns a component the data lacks', async () => {
+        const result = await uploadChanged((data) => {
+          const layer = (data['priceLayers'] as { _data: Layer[] })._data[0]!;
+          layer.add['taycan'] = 'missingComponent';
+        });
+        await expectRefused(
+          result,
+          'Some layers assign components that are not there. ' +
+            'Add the components',
+        );
+      });
+    });
+
     it('a ref the data does not contain', async () => {
       const result = await uploader.upload(catalog2025().rljson, {
         table: 'catalogs',
