@@ -87,6 +87,19 @@ describe('runCli', () => {
     );
   });
 
+  it('derives against the predecessor named with --previous', async () => {
+    expect(await run('v1.json')).toBe(exitCodes.ok);
+    lines = [];
+
+    const code = await run('v2.json', '--previous', catalog2025().ref);
+
+    expect(code).toBe(exitCodes.ok);
+    const [line] = lines;
+    const ref = /The master holds "(.*)"\.$/.exec(line!)![1]!;
+    expect(ref).not.toBe(catalog2026().ref);
+    expect(await new MissingRows(masterIo).holds(ref)).toBe(true);
+  });
+
   it('uploads the row named with --ref', async () => {
     // Both model years in one file: two rows in the table catalogs
     const a = catalog2025().rljson as Record<string, { _data: Json[] }>;

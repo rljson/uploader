@@ -14,7 +14,7 @@
   // 1-3 bullet points: the problem space.
   "domain": [
     "difference uploads of versioned Rljson data (catalogs) to a master",
-    "predecessor by revision version, revision rows with version",
+    "predecessor named (previous) or by revision version, revision rows with version",
     "plain-word validation messages, batches below the master's limits",
     "command line rljson-upload with exit codes, connect by URL, local SQLite cache",
   ],

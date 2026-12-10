@@ -48,6 +48,10 @@ upload or could not be reached. `--check` validates and plans only:
 `Would send 34 rows, 4411 bytes.` `--help` lists every option; without
 `--ref` the only row of `--table` is uploaded.
 
+`--previous <hash>` names the predecessor on the master directly, for data
+without revisions; with `--version` the revision written names it as its
+predecessor.
+
 The predecessors read down are kept in a SQLite store in `--data-dir`,
 `./uploader-cache` by default, so the next upload reads only what is new.
 
@@ -72,6 +76,7 @@ const result = await uploader.upload(catalog, {
   ref: catalogRef, // the row: a cake, a layer or any component
   id: 'velora', // the id the revisions name
   version: 2, // writes the revision; the predecessor is version 1
+  previous: undefined, // or the ref of the predecessor; no revisions needed
   check: false, // true: validate and plan only
 });
 await uploader.close();
@@ -92,9 +97,9 @@ memory, for tests.
 1. **Check:** validates the data with `@rljson/validate` and turns every
    error into a sentence; checks the options and the size of every row
 2. **Import** the data into the local store
-3. **Find the predecessor:** the revision of the master with the next
-   lower `version` for the same table and id; a version the master has is
-   refused
+3. **Find the predecessor:** the option `previous`, or else the revision of
+   the master with the next lower `version` for the same table and id; a
+   version the master has is refused
 4. **Read it down:** every row under the predecessor the local store lacks
    is read from the master by hash (`MissingRows` of `@rljson/db`)
 5. **Derive** the data against the predecessor (`deriveComponent`): layers

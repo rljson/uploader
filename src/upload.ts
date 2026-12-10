@@ -57,6 +57,14 @@ export interface UploadOptions {
   /** The id the revisions name, e.g. "velora-cars". Needed with a version. */
   id?: string;
 
+  /**
+   * The ref of the predecessor on the master. With it, the upload is derived
+   * against this row and the revisions are not searched for one, so data
+   * without revisions is derived too. With a version, the revision written
+   * names this row as its predecessor.
+   */
+  previous?: string;
+
   /** The table of the revisions. Default "revisions". */
   revisionsTable?: string;
 
@@ -339,16 +347,17 @@ class Upload {
 
   // ...........................................................................
   /**
-   * Finds the predecessor: the successor of the revision with the next lower
-   * version. Stops when the version is on the master already.
+   * Finds the predecessor: the option previous, or else the successor of the
+   * revision with the next lower version. Stops when the version is on the
+   * master already.
    * @returns The ref of the predecessor, or undefined.
    */
   private async _predecessor(): Promise<string | undefined> {
-    const { table, id, version } = this._options;
-    if (version === undefined) return undefined;
+    const { table, id, version, previous } = this._options;
+    if (version === undefined) return previous;
 
     const { hub } = this._target;
-    if (!(await hub.tableExists(this._revisionsTable))) return undefined;
+    if (!(await hub.tableExists(this._revisionsTable))) return previous;
 
     const result = await hub.readRows({
       table: this._revisionsTable,
@@ -365,6 +374,8 @@ class Upload {
           `("${same.successor}"). Upload a new version.`,
       );
     }
+
+    if (previous !== undefined) return previous;
 
     const lower = revisions
       .filter((revision) => revision.version! < version)
@@ -459,10 +470,7 @@ class Upload {
    * @param successor - The ref of the derived row.
    * @returns The revision with its table, or undefined without a version.
    */
-  private async _revision(
-    predecessor: string | undefined,
-    successor: string,
-  ) {
+  private async _revision(predecessor: string | undefined, successor: string) {
     const { table, id, version, timestamp } = this._options;
     if (version === undefined) return undefined;
 

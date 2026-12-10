@@ -348,6 +348,110 @@ describe('upload', () => {
     });
   });
 
+  describe('the option previous', () => {
+    const uploadWhole = (data: Catalog) =>
+      uploader.upload(data.rljson, { table: 'catalogs', ref: data.ref });
+
+    it('derives against the row it names, without any revisions', async () => {
+      const first = await uploadWhole(catalog2025());
+      const before = catalog2025();
+      const data = catalog2026();
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        previous: before.ref,
+      });
+
+      expect(result.messages).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(result.predecessor).toBe(before.ref);
+      expect(result.ref).not.toBe(data.ref);
+      expect(result.rowsSent).toBeLessThan(first.rowsSent);
+      expect(result.revision).toBeUndefined();
+      expect(await rowsOf(masterIo, 'revisions')).toEqual([]);
+      expect(await new MissingRows(masterIo).holds(result.ref!)).toBe(true);
+
+      const layers = (await rowsOf(masterIo, 'priceLayers')) as Layer[];
+      expect(layers.some((layer) => layer.base === before.layer)).toBe(true);
+    });
+
+    it('names the row as predecessor in the revision of a version', async () => {
+      await uploadWhole(catalog2025());
+      const data = catalog2026();
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 1,
+        previous: catalog2025().ref,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.predecessor).toBe(catalog2025().ref);
+      const revisions = (await rowsOf(masterIo, 'revisions')) as Revision[];
+      expect(revisions).toEqual([
+        expect.objectContaining({
+          version: 1,
+          predecessor: catalog2025().ref,
+          successor: result.ref,
+        }),
+      ]);
+    });
+
+    it('wins over the next lower version', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const two = await uploadVersion(catalog2026(), 2);
+      const data = catalog({ taycan: 120, ex90: 95 });
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 3,
+        previous: catalog2025().ref,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.predecessor).toBe(catalog2025().ref);
+      expect(result.predecessor).not.toBe(two.ref);
+    });
+
+    it('still refuses a version the master has', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const data = catalog2026();
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 1,
+        previous: catalog2025().ref,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.messages[0]).toMatch(/^Version 1 of "velora" is on/);
+    });
+
+    it('stops when the master lacks the row it names', async () => {
+      const data = catalog2026();
+
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        previous: 'lost',
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.failure).toBe('master');
+      expect(result.messages).toEqual([
+        'The master lacks the predecessor "lost". ' +
+          'Upload the predecessor first.',
+      ]);
+    });
+  });
+
   describe('data without table definitions', () => {
     it('uses the definitions the local store has', async () => {
       await uploadVersion(catalog2025(), 1);

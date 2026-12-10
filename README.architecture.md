@@ -45,6 +45,9 @@ rows and bytes sent so far.
 
 - The predecessor is the revision with the next lower `version`, not the
   newest revision (`req-upload-old`)
+- `previous` names the predecessor directly and wins over the revisions:
+  Rljson data need not have revisions. A version the master has is still
+  refused, and the revision written names `previous` as its predecessor
 - The data equal to its predecessor sends nothing and writes no revision
 - The revision row is sent with the last batch, before the announcement,
   so a relayed ref always has its revision on the master

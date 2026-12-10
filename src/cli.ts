@@ -57,6 +57,7 @@ Options:
   --ref <hash>        The uploaded row (default: the only row of the table)
   --id <id>           The id the revisions name, needed with --version
   --version <n>       The version; the predecessor is the next lower one
+  --previous <hash>   The predecessor on the master; no revisions needed
   --data-dir <dir>    The folder of the local store (default ./uploader-cache)
   --check             Validate and plan only, send nothing
   --help              Print this help
@@ -136,6 +137,7 @@ const _run = async (args: string[], env: CliEnv): Promise<number> => {
       ref,
       id: values.id,
       version,
+      previous: values.previous,
       check: values.check,
     });
     _report(env, result, values.check!);
@@ -159,6 +161,7 @@ const _parse = (args: string[]) => {
         ref: { type: 'string' },
         id: { type: 'string' },
         version: { type: 'string' },
+        previous: { type: 'string' },
         'data-dir': { type: 'string', default: './uploader-cache' },
         check: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
