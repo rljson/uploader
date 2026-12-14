@@ -369,10 +369,22 @@ gg do review
 ```
 
 gg creates pull requests for each repo and prints the URLs to the
-terminal. Print every URL to the user, one line per repo. Do not open the
-pull requests in the browser — leave that to the user.
+terminal. Print every URL to the user, one line per repo. Then ask the
+user whether to open all pull requests in the browser, and open each of
+them in a tab of its own only when the user agrees.
 
 Afterwards load the review-light skill and execute it.
+
+End the review with the publish commands, filled in with the real
+workspace root and ticket folder, so the user can publish right away once
+the pull requests are green (see [Publish](#publish)):
+
+```bash
+cd ~/dev/ # workspace root
+gg do publish -i fix_login_crash
+```
+
+Print them again after every new `gg do review`.
 
 ## Publish
 
