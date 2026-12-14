@@ -1,0 +1,1 @@
+Some rows have fields the table definition does not know. Add the columns to the definition or remove the fields. Details: {"error":"Column configurations not found","missingColumnConfigs":[{"tableCfg":"f8WEK1bwgRIMncup9SlM_s","row":"Rew1mJE-KsJDEoLWWUwi2k","column":"color","table":"prices"}]}

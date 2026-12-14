@@ -1,0 +1,1 @@
+Some column names are not written in lowerCamelCase. Rename the columns. Details: {"error":"Column names must be lower camel case","invalidColumnNames":{"prices":["pri ce"]}}

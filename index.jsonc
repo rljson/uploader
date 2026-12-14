@@ -13,10 +13,9 @@
 
   // 1-3 bullet points: the problem space.
   "domain": [
-    "difference uploads of versioned Rljson data (catalogs) to a master",
-    "predecessor named (previous) or by revision version, revision rows with version",
-    "plain-word validation messages, batches below the master's limits",
-    "command line rljson-upload with exit codes, connect by URL, local SQLite cache",
+    "difference uploads of versioned Rljson data (catalogs) to a master; predecessor named (previous) or by revision version, revision rows with version",
+    "validation before upload with plain-word messages and goldens: missing field, additional field, missing id, unresolved link, control characters; batches below the master's limits",
+    "command line rljson-upload with exit codes, connect by URL, local SQLite cache; exe for Linux, Windows and macOS via GitHub Actions",
   ],
 
   // The repos this one depends on and the repos depending on it.

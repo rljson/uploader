@@ -1,0 +1,1 @@
+Some rows leave fields of their table empty. Give every column a value. Details: {"error":"Rows must give every column of their table a value","fields":[{"table":"prices","row":"RBNvo1WzZ4oRRq0W9-hknp","column":"price"}]}

@@ -9,13 +9,14 @@ import { MissingRows } from '@rljson/db';
 import { hip } from '@rljson/hash';
 import { createSocketPair, Io, IoMem } from '@rljson/io';
 import { Json } from '@rljson/json';
-import { Layer, Revision, Rljson, Route } from '@rljson/rljson';
+import { Layer, Revision, Rljson, Route, TableCfg } from '@rljson/rljson';
 import { Client, GateAnswer, Server, uploadLimits } from '@rljson/server';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { revisionsTableCfg, upload, UploadTarget } from '../src/upload.ts';
 import { Uploader } from '../src/uploader.ts';
+import { expectGolden } from './setup/goldens.ts';
 import {
   Catalog,
   catalog,
@@ -516,6 +517,7 @@ describe('upload', () => {
       const expectRefused = async (
         result: Awaited<ReturnType<typeof uploadChanged>>,
         sentence: string,
+        golden: string,
       ) => {
         expect(result.ok).toBe(false);
         expect(result.failure).toBe('data');
@@ -525,6 +527,9 @@ describe('upload', () => {
         ]);
         expect(await new MissingRows(masterIo).holds(catalog2025().ref)).toBe(
           false,
+        );
+        await expectGolden(`validation/${golden}.txt`).toBe(
+          result.messages.join('\n') + '\n',
         );
       };
 
@@ -536,8 +541,84 @@ describe('upload', () => {
           result,
           'Some rows have fields the table definition does not know. ' +
             'Add the columns to the definition or remove the fields',
+          'additional-field',
         );
         expect(result.messages[0]).toContain('"column":"color"');
+      });
+
+      /**
+       * Adds a components table with a definition of its own.
+       * @param data - The data to change.
+       * @param key - The key of the table.
+       * @param columns - The columns besides _hash.
+       * @param rows - The rows.
+       * @param isHead - Whether the table is a head table.
+       */
+      const addTable = (
+        data: Json,
+        key: string,
+        columns: string[],
+        rows: Json[],
+        isHead = false,
+      ) => {
+        const cfg = hip<TableCfg>({
+          key,
+          type: 'components',
+          columns: ['_hash', ...columns].map((column) => ({
+            key: column,
+            type: 'string',
+            titleLong: column,
+            titleShort: column,
+          })),
+          isHead,
+          isRoot: false,
+          isShared: !isHead,
+        });
+        (data['tableCfgs'] as { _data: Json[] })._data.push(cfg);
+        data[key] = {
+          _type: 'components',
+          _tableCfg: cfg._hash,
+          _data: rows,
+        };
+      };
+
+      it('a field the row leaves out', async () => {
+        const result = await uploadChanged((data) => {
+          pricesOf(data).push({});
+        });
+        await expectRefused(
+          result,
+          'Some rows leave fields of their table empty. ' +
+            'Give every column a value',
+          'missing-field',
+        );
+        expect(result.messages[0]).toContain('"column":"price"');
+      });
+
+      it('a head row without its primary key id', async () => {
+        const result = await uploadChanged((data) => {
+          addTable(data, 'brands', ['id', 'name'], [{ name: 'Velora' }], true);
+        });
+        await expectRefused(
+          result,
+          'Some rows of root or head tables have no id. ' +
+            'Give every row an id',
+          'missing-primary-key',
+        );
+        expect(result.messages[0]).toContain('"table":"brands"');
+      });
+
+      it('a control character in a value', async () => {
+        const result = await uploadChanged((data) => {
+          addTable(data, 'notes', ['text'], [{ text: 'bell\u0007' }]);
+        });
+        await expectRefused(
+          result,
+          'Some values hold control characters or broken Unicode. ' +
+            'Remove these characters',
+          'character-not-allowed',
+        );
+        expect(result.messages[0]).toContain('"column":"text"');
       });
 
       it('a value of the wrong type', async () => {
@@ -548,18 +629,20 @@ describe('upload', () => {
           result,
           'Some rows do not match the columns of their table. ' +
             'Fix the rows or the table definition',
+          'wrong-type',
         );
         expect(result.messages[0]).toContain('"column":"price"');
       });
 
       it('a column name that is not lowerCamelCase', async () => {
         const result = await uploadChanged((data) => {
-          pricesOf(data).push({ 'pri ce': 1 });
+          pricesOf(data).push({ 'pri ce': 1, price: 1 });
         });
         await expectRefused(
           result,
           'Some column names are not written in lowerCamelCase. ' +
             'Rename the columns',
+          'column-not-lower-camel-case',
         );
       });
 
@@ -571,6 +654,7 @@ describe('upload', () => {
           result,
           'Some tables point to a table definition that is not there. ' +
             'Add the definition to tableCfgs',
+          'definition-missing',
         );
       });
 
@@ -583,6 +667,7 @@ describe('upload', () => {
           result,
           'Some layers assign components that are not there. ' +
             'Add the components',
+          'link-not-resolved',
         );
       });
     });

@@ -21,12 +21,19 @@
 - **`rljson-upload`**, the command line: uploads a JSON file, `--check`
   plans without sending, exit codes `0`, `1` for invalid data and `2` for
   a master that refused or could not be reached. `scripts/build-exe.js`
-  builds it as a Node single executable.
+  builds it as a Node single executable; the workflow `build-exe.yml`
+  builds it on Linux, Windows and macOS and keeps each as an artifact.
 - Before validating, every table is linked to its definition by key, so
   fields a definition does not know and values of the wrong type are
   refused even when the data does not name its definitions.
 - The result says `rowsPlanned`, `bytesPlanned` and, when it failed, its
   `failure`: `data` or `master`.
-- **`validationMessages`** turns the errors of `@rljson/validate` into
-  plain sentences; `cutBatches` and `oversizedRows` keep within the limits
+- **`dataErrors`** checks what the validator leaves open: every row of a
+  components table gives each column of its definition a value, and no
+  value holds a control character other than tab, line feed and carriage
+  return, or broken Unicode. A row of a root or head table without `id` is
+  refused by the validator of `@rljson/rljson`.
+- **`validationMessages`** turns the errors of `@rljson/validate` and of
+  `dataErrors` into plain sentences, checked by goldens in
+  `test/goldens/validation`; `cutBatches` and `oversizedRows` keep within the limits
   of the master.

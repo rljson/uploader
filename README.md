@@ -57,7 +57,9 @@ The predecessors read down are kept in a SQLite store in `--data-dir`,
 
 The program comes with the npm package (`npx rljson-upload`), or as a
 single executable built with `node scripts/build-exe.js` into
-`exe/rljson-upload`, for the platform it is built on.
+`exe/rljson-upload`, for the platform it is built on. The workflow
+`Build exe` builds it on Linux, Windows and macOS for every push to `main`
+and on demand; the executables are the artifacts of the run.
 
 ### Library
 
@@ -95,9 +97,10 @@ memory, for tests.
 ## How it works
 
 1. **Check:** links every table of the data to its definition in
-   `tableCfgs` by key, validates the data with `@rljson/validate` and turns
-   every error into a sentence; checks the options and the size of every
-   row
+   `tableCfgs` by key, validates the data with `@rljson/validate`, refuses
+   components rows with a missing field and values with control characters
+   or broken Unicode, and turns every error into a sentence; checks the
+   options and the size of every row
 2. **Import** the data into the local store
 3. **Find the predecessor:** the option `previous`, or else the revision of
    the master with the next lower `version` for the same table and id; a

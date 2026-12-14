@@ -19,6 +19,7 @@ import {
   TableRow,
   tableRows,
 } from './batches.ts';
+import { dataErrors } from './data-check.ts';
 import { validationMessages } from './messages.ts';
 
 // .............................................................................
@@ -319,7 +320,11 @@ class Upload {
   private async _check(rljson: Rljson) {
     const { table, ref, version, id } = this._options;
 
-    const invalid = validationMessages(await validate(_linked(rljson)));
+    const linked = _linked(rljson);
+    const invalid = validationMessages({
+      ...(await validate(linked)),
+      upload: dataErrors(linked),
+    });
     if (invalid.length > 0) throw new UploadStop(invalid.join('\n'), 'data');
 
     const rows = (rljson[table] as { _data?: Json[] } | undefined)?._data;

@@ -1,0 +1,1 @@
+Some rows do not match the columns of their table. Fix the rows or the table definition. Details: {"error":"Table values have wrong types","brokenValues":[{"table":"prices","row":"xSy2jFou3-cgERYhuu9cj3","column":"price","tableCfg":"f8WEK1bwgRIMncup9SlM_s"}]}

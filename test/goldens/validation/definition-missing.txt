@@ -1,0 +1,1 @@
+Some tables point to a table definition that is not there. Add the definition to tableCfgs. Details: {"error":"Referenced table config not found","tableCfgNotFound":[{"tableWithBrokenTableCfgRef":"prices","brokenTableCfgRef":"missingCfg"}]}

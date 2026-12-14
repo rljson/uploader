@@ -42,6 +42,14 @@ const sentences: Record<string, string> = {
     'Make the types agree',
   rootOrHeadTableHasNoIdColumn:
     'Some root or head tables have no id column. Add the column "id"',
+  rootOrHeadTableRowsHaveNoId:
+    'Some rows of root or head tables have no id. Give every row an id',
+  missingFields:
+    'Some rows leave fields of their table empty. ' +
+    'Give every column a value',
+  charactersNotAllowed:
+    'Some values hold control characters or broken Unicode. ' +
+    'Remove these characters',
   tableCfgHasRootHeadSharedError:
     'Some table definitions combine isRoot, isHead and isShared in a way ' +
     'that is not allowed. Fix the flags',

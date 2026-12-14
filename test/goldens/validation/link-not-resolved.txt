@@ -1,0 +1,1 @@
+Some layers assign components that are not there. Add the components. Details: {"error":"Layer component assignments are broken","brokenAssignments":[{"layersTable":"priceLayers","brokenLayer":"ORSw40yv57hzsf0nTKqgRN","referencedComponentTable":"prices","brokenAssignment":"taycan","missingComponent":"missingComponent"}]}

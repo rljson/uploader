@@ -1,0 +1,58 @@
+# Builds the single executable rljson-upload on Linux, Windows and macOS
+# and keeps each one as an artifact of the run.
+#
+# A single executable runs only on the platform it is built on, so every
+# platform has a runner of its own. Runs on main after a merge and on
+# demand; feature branches of a gg ticket link their @rljson packages to
+# local folders and cannot be installed here.
+
+name: Build exe
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+jobs:
+  build-exe:
+    name: Build exe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # Node 26 ships no corepack; pnpm comes from packageManager
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Use Node.js 26
+        uses: actions/setup-node@v5
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the executable
+        run: node scripts/build-exe.js
+
+      # The executable starts without Node.js and prints its help
+      - name: Run the executable
+        shell: bash
+        run: |
+          exe=exe/rljson-upload
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=exe/rljson-upload.exe; fi
+          "./$exe" --help
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rljson-upload-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            exe/rljson-upload
+            exe/rljson-upload.exe
+          if-no-files-found: error

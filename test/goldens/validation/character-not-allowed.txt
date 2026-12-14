@@ -1,0 +1,1 @@
+Some values hold control characters or broken Unicode. Remove these characters. Details: {"error":"Values must not hold control characters or broken Unicode","fields":[{"table":"notes","row":"IGsJdZAz_12Cv847ZWLAo_","column":"text"}]}

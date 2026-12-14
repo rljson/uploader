@@ -18,7 +18,8 @@ found in the LICENSE file in the root of this package.
 | `scripts/build-exe.js` | Bundles `src/bin.ts` into one CommonJS file and builds a Node single executable from it, `exe/rljson-upload`                                     |
 | `src/upload.ts`        | `upload(target, rljson, options)`: the steps of one upload against an `UploadTarget` (`hub`, `local`, `announce`, `limits`); `revisionsTableCfg` |
 | `src/batches.ts`       | `tableRows`, `oversizedRows`, `cutBatches`: rows with their tables, the size check and the batches below the limits                              |
-| `src/messages.ts`      | `validationMessages`: the errors of `@rljson/validate` as plain sentences                                                                        |
+| `src/data-check.ts`    | `dataErrors`: fields missing in components rows and characters not allowed, the checks the validator leaves open                                 |
+| `src/messages.ts`      | `validationMessages`: the errors of `@rljson/validate` and `dataErrors` as plain sentences, checked by goldens                                   |
 
 ## The target
 
@@ -49,6 +50,12 @@ rows and bytes sent so far.
   rows are checked against the columns even when the data does not name
   the definitions. The linked copy drops the hashes of the data and of the
   linked tables, which no longer match; the hashes of the rows are checked
+- A components row must give every column a value: Rljson has no required
+  flag, and a catalog with gaps is refused rather than guessed at. Layers,
+  cakes and the other built-in types keep their optional columns
+- Characters not allowed are control characters other than tab, line feed
+  and carriage return, and broken Unicode; keys starting with `_` are not
+  refused here
 - `previous` names the predecessor directly and wins over the revisions:
   Rljson data need not have revisions. A version the master has is still
   refused, and the revision written names `previous` as its predecessor
