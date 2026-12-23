@@ -31,6 +31,7 @@
       "hash": "hsh for the revision row",
       "bs": "BsMem for the example and the connection",
       "io-sqlite-node": "IoSqliteNode: the local store in the data folder",
+      "edge": "test: model years compared with deriveCake",
     },
 
     // "<repo-b>": "why / API"

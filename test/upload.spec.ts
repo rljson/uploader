@@ -6,7 +6,7 @@
 
 import { BsMem } from '@rljson/bs';
 import { MissingRows } from '@rljson/db';
-import { hip } from '@rljson/hash';
+import { hip, rmhsh } from '@rljson/hash';
 import { createSocketPair, Io, IoMem } from '@rljson/io';
 import { Json } from '@rljson/json';
 import { Layer, Revision, Rljson, Route, TableCfg } from '@rljson/rljson';
@@ -670,6 +670,34 @@ describe('upload', () => {
           'link-not-resolved',
         );
       });
+
+      it('an empty remove', async () => {
+        const result = await uploadChanged((data) => {
+          const ids = (data['carIds'] as { _data: Json[] })._data[0]!;
+          ids['remove'] = [];
+          const layer = (data['priceLayers'] as { _data: Json[] })._data[0]!;
+          layer['remove'] = {};
+        });
+        await expectRefused(
+          result,
+          'Some rows have an empty "remove". ' +
+            'Leave "remove" out when nothing is removed',
+          'empty-remove',
+        );
+      });
+
+      it('a derived row that changes nothing', async () => {
+        const result = await uploadChanged((data) => {
+          const ids = (data['carIds'] as { _data: Json[] })._data;
+          ids.push({ base: ids[0]!['_hash'] as string, add: [] });
+        });
+        await expectRefused(
+          result,
+          'Some rows have a base but add and remove nothing. ' +
+            'Use the base instead',
+          'derived-row-changes-nothing',
+        );
+      });
     });
 
     it('a ref the data does not contain', async () => {
@@ -738,6 +766,55 @@ describe('upload', () => {
       expect(result.messages[0]).toMatch(
         /^Row ".*" of table ".*" has \d+ bytes; the master accepts at most 50/,
       );
+    });
+  });
+
+  describe('a predecessor stored with an empty remove', () => {
+    it('is synced down and derived against', async () => {
+      // 2025 as it was written before: the validator refuses it today
+      const { rljson } = catalog2025();
+      const rows = (table: string) =>
+        (rljson[table] as unknown as { _data: Json[] })._data;
+      const oldIds = hip<Json>({ ...rmhsh(rows('carIds')[0]!), remove: [] });
+      const oldLayer = hip<Json>({
+        ...rmhsh(rows('priceLayers')[0]!),
+        sliceIdsTableRow: oldIds['_hash'] as string,
+        remove: {},
+      });
+      const oldCake = hip<Json>({
+        sliceIdsTable: 'carIds',
+        sliceIdsRow: oldIds['_hash'] as string,
+        layers: { priceLayers: oldLayer['_hash'] as string },
+      });
+      for (const tableCfg of catalogCfgs()) {
+        await masterIo.createOrExtendTable({ tableCfg });
+      }
+      await masterIo.write({
+        data: {
+          carIds: { _type: 'sliceIds', _data: [oldIds] },
+          prices: rljson['prices'],
+          priceLayers: { _type: 'layers', _data: [oldLayer] },
+          catalogs: { _type: 'cakes', _data: [oldCake] },
+        } as unknown as Rljson,
+      });
+
+      const next = catalog2026();
+      const result = await uploader.upload(next.rljson, {
+        table: 'catalogs',
+        ref: next.ref,
+        previous: oldCake['_hash'] as string,
+      });
+
+      expect(result.messages).toEqual([]);
+      expect(result.ok).toBe(true);
+      expect(await new MissingRows(masterIo).holds(result.ref!)).toBe(true);
+      const ids = await rowsOf(masterIo, 'carIds');
+      expect(ids).toHaveLength(2);
+      expect(ids.find((row) => row['base'])).toMatchObject({
+        base: oldIds['_hash'],
+        add: ['ex90'],
+        remove: ['cayenne'],
+      });
     });
   });
 

@@ -53,6 +53,11 @@ const sentences: Record<string, string> = {
   tableCfgHasRootHeadSharedError:
     'Some table definitions combine isRoot, isHead and isShared in a way ' +
     'that is not allowed. Fix the flags',
+  removeIsEmpty:
+    'Some rows have an empty "remove". Leave "remove" out when nothing is ' +
+    'removed',
+  derivedRowChangesNothing:
+    'Some rows have a base but add and remove nothing. Use the base instead',
   refsNotFound:
     'Some rows point to rows that are not in the data. Add the rows',
   treeChildNodesNotFound:

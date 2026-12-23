@@ -1,0 +1,1 @@
+Some rows have a base but add and remove nothing. Use the base instead. Details: {"error":"Rows with a base must add or remove something, or the base is used","rows":[{"table":"carIds","brokenRow":"ZbtmOyhBijvUiy4c7JyDzm","base":"z56LPEMdnkxsy9X7g6BnEs"}]}

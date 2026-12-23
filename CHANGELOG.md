@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Messages for the one form of `add` and `remove`
+
+- A file with an empty `remove`, or with a derived row that adds and removes
+  nothing, is refused before anything is sent, with a plain sentence.
+
 ### Upload Rljson data as a difference
 
 - **`Uploader`** uploads a row and everything under it to a master on a

@@ -171,6 +171,7 @@ overrides:
   '@rljson/server': link:./.gg/ts_links/@rljson/server
   '@rljson/bs': link:./.gg/ts_links/@rljson/bs
   '@rljson/io-sqlite-node': link:./.gg/ts_links/@rljson/io-sqlite-node
+  '@rljson/edge': link:./.gg/ts_links/@rljson/edge
 
 importers:
 
@@ -213,6 +214,9 @@ importers:
       '@rljson/dna-rljson':
         specifier: ^0.4.0
         version: 0.4.0
+      '@rljson/edge':
+        specifier: link:.gg/ts_links/@rljson/edge
+        version: link:.gg/ts_links/@rljson/edge
       '@tssuite/helix-js':
         specifier: ^0.9.0
         version: 0.9.0
