@@ -21,6 +21,9 @@ Uploads Rljson data to a master as a difference against its predecessor.
 - The uploader reads the predecessor from the master once, works out the
   difference locally and sends only the rows the master lacks
 
+See it at work with the [demo](demo/README.md): three model years of a
+catalog of 1000 cars, uploaded with one command.
+
 ## Installation
 
 ```bash
@@ -54,6 +57,11 @@ predecessor.
 
 The predecessors read down are kept in a SQLite store in `--data-dir`,
 `./uploader-cache` by default, so the next upload reads only what is new.
+Every master has a file of its own there.
+
+An upload that was interrupted is continued by running the same command
+again. A version the master has already with the same data sends nothing and
+exits with `0`; with other data it is refused.
 
 The program comes with the npm package (`npx rljson-upload`), or as a
 single executable built with `node scripts/build-exe.js` into
@@ -100,11 +108,13 @@ memory, for tests.
    `tableCfgs` by key, validates the data with `@rljson/validate`, refuses
    components rows with a missing field and values with control characters
    or broken Unicode, and turns every error into a sentence; checks the
-   options and the size of every row
+   options, the size of every row, and that the master has no other
+   definition of a table
 2. **Import** the data into the local store
 3. **Find the predecessor:** the option `previous`, or else the revision of
    the master with the next lower `version` for the same table and id; a
-   version the master has is refused
+   version the master has is continued when the data is the same, and
+   refused otherwise
 4. **Read it down:** every row under the predecessor the local store lacks
    is read from the master by hash (`MissingRows` of `@rljson/db`)
 5. **Derive** the data against the predecessor (`deriveComponent`): layers
@@ -124,9 +134,10 @@ See [README.architecture.md](README.architecture.md).
   for the building machine only
 - Validates the uploaded data on its own: references into the predecessor
   must already resolve in the data
-- A missing field is not refused: a column of a table definition cannot be
-  marked as required. Values are not checked for characters; table and
-  column names must be lowerCamelCase
+- Every column of a components table needs a value: a table definition
+  cannot mark a column as optional. Table and column names must be
+  lowerCamelCase
+- A table keeps the definition the master has; the upload does not add columns
 - The first version gets a revision with an empty `predecessor`
 - A layer row must fit below the master's `maxRowBytes`; large layers are
   not split

@@ -19,7 +19,7 @@ const sentences: Record<string, string> = {
     'Some table names end with "Ref". Choose names without it',
   hashesNotValid:
     'Some rows carry a hash that does not match their content. ' +
-    'Remove the hashes or compute them again',
+    'Compute the hashes again',
   dataNotFound: 'Some tables have no rows. Add rows or remove the tables',
   dataHasWrongType:
     'Some tables hold their rows in the wrong form. Put the rows into _data',

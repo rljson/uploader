@@ -21,12 +21,6 @@ export interface TableRow {
   row: Json;
 }
 
-/** Bytes kept free in every batch for what wraps the rows. */
-const batchMargin = 1024;
-
-/** Bytes a table adds to a batch besides its rows. */
-const tableOverhead = 64;
-
 // .............................................................................
 /**
  * The bytes of a value as JSON.
@@ -35,6 +29,17 @@ const tableOverhead = 64;
  */
 export const jsonBytes = (value: unknown): number =>
   Buffer.byteLength(JSON.stringify(value));
+
+// .............................................................................
+/**
+ * The bytes a table adds to a batch besides its rows, those of the batch
+ * itself included.
+ * @param table - The table.
+ * @param type - Its type.
+ * @returns The bytes.
+ */
+const tableOverhead = (table: string, type: ContentType): number =>
+  jsonBytes({ [table]: { _data: [], _type: type } });
 
 // .............................................................................
 /**
@@ -54,7 +59,8 @@ export const tableRows = (rljson: Rljson): TableRow[] => {
 
 // .............................................................................
 /**
- * Names every row above the size limit of a single row.
+ * Names every row above the size limit of a single row, or too large for a
+ * batch of its own.
  * @param rows - The rows.
  * @param limits - The limits.
  * @returns One sentence per row that is too large.
@@ -64,19 +70,27 @@ export const oversizedRows = (
   limits: UploadLimits,
 ): string[] =>
   rows
-    .map(({ table, row }) => ({ table, row, bytes: jsonBytes(row) }))
-    .filter(({ bytes }) => bytes > limits.maxRowBytes)
+    .map(({ table, type, row }) => ({
+      table,
+      row,
+      bytes: jsonBytes(row),
+      most: Math.min(
+        limits.maxRowBytes,
+        limits.maxBatchBytes - tableOverhead(table, type),
+      ),
+    }))
+    .filter(({ bytes, most }) => bytes > most)
     .map(
-      ({ table, row, bytes }) =>
+      ({ table, row, bytes, most }) =>
         `Row "${row['_hash']}" of table "${table}" has ${bytes} bytes; ` +
-        `the master accepts at most ${limits.maxRowBytes}. ` +
+        `the master accepts at most ${most}. ` +
         'Split the data into smaller rows.',
     );
 
 // .............................................................................
 /**
  * Cuts rows into batches below the limits of the master. Every row must be
- * below `maxRowBytes`, see {@link oversizedRows}.
+ * small enough, see {@link oversizedRows}.
  * @param rows - The rows.
  * @param limits - The limits.
  * @returns The batches, each an Rljson object.
@@ -85,7 +99,6 @@ export const cutBatches = (
   rows: TableRow[],
   limits: UploadLimits,
 ): Rljson[] => {
-  const maxBytes = limits.maxBatchBytes - batchMargin;
   const batches: Rljson[] = [];
   let batch: Rljson = {};
   let count = 0;
@@ -93,10 +106,11 @@ export const cutBatches = (
 
   for (const { table, type, row } of rows) {
     const rowBytes = jsonBytes(row) + 1;
-    const added = rowBytes + (batch[table] ? 0 : tableOverhead);
+    const overhead = tableOverhead(table, type);
+    const added = rowBytes + (batch[table] ? 0 : overhead);
     if (
       count > 0 &&
-      (count >= limits.maxBatchRows || bytes + added > maxBytes)
+      (count >= limits.maxBatchRows || bytes + added > limits.maxBatchBytes)
     ) {
       batches.push(batch);
       batch = {};
@@ -108,7 +122,7 @@ export const cutBatches = (
     };
     content._data.push(row);
     count++;
-    bytes += rowBytes + (content._data.length === 1 ? tableOverhead : 0);
+    bytes += rowBytes + (content._data.length === 1 ? overhead : 0);
   }
 
   if (count > 0) batches.push(batch);

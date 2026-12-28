@@ -175,6 +175,32 @@ describe('runCli', () => {
     expect(lines[0]).toMatch(/^The file bad.json is not JSON: /);
   });
 
+  it('exits 1 for JSON that holds no Rljson', async () => {
+    for (const text of ['null', '1', '"text"']) {
+      files['other.json'] = text;
+      expect(await run('other.json')).toBe(exitCodes.data);
+      expect(lines.at(-1)).toBe(
+        'The file other.json holds no Rljson. Name a file with tables.',
+      );
+    }
+    files['other.json'] = '{"catalogs":{"_data":[null]}}';
+    expect(await run('other.json')).toBe(exitCodes.data);
+    expect(lines.at(-1)).toMatch(/^The data is not valid Rljson: /);
+  });
+
+  it('exits 1 for an error nobody expected', async () => {
+    vi.spyOn(uploader, 'upload').mockRejectedValue(new Error('surprise'));
+    expect(await run('v1.json')).toBe(exitCodes.data);
+    expect(lines).toEqual(['surprise']);
+  });
+
+  it('exits 1 for an empty version', async () => {
+    expect(await run('v1.json', '--id', 'velora', '--version', '')).toBe(
+      exitCodes.data,
+    );
+    expect(lines[0]).toContain('is not a whole number');
+  });
+
   it('exits 1 for data without the table', async () => {
     files['empty.json'] = '{}';
 

@@ -50,7 +50,8 @@ describe('Uploader.connect', () => {
 
     expect(result.ok).toBe(true);
     expect(await new MissingRows(master.io).holds(result.ref!)).toBe(true);
-    expect(existsSync(join(dataDir, localStoreFile))).toBe(true);
+    const file = localStoreFile({ master: master.url, route: 'catalogs' });
+    expect(existsSync(join(dataDir, file))).toBe(true);
   });
 
   it('keeps the local store for the next upload', async () => {
@@ -97,6 +98,35 @@ describe('Uploader.connect', () => {
 
     expect(sent.messages).toEqual([]);
     expect(sent.ok).toBe(true);
+  });
+
+  it('keeps the data of another master out of the local store', async () => {
+    const first = await Uploader.connect({
+      master: master.url,
+      route: 'catalogs',
+      dataDir,
+    });
+    const { ref } = await upload(first, 1);
+    await first.close();
+
+    const other = await startMaster();
+    const second = await Uploader.connect({
+      master: other.url,
+      route: 'catalogs',
+      dataDir,
+    });
+    const data = catalog2026();
+    const result = await second.upload(data.rljson, {
+      table: 'catalogs',
+      ref: data.ref,
+      previous: ref!,
+    });
+    await second.close();
+    await other.stop();
+
+    expect(result.messages).toEqual([
+      `The master lacks the predecessor "${ref}". Upload the predecessor first.`,
+    ]);
   });
 
   it('keeps the local store in memory without a data folder', async () => {

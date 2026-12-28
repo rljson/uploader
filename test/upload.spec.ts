@@ -243,6 +243,70 @@ describe('upload', () => {
       ]);
     });
 
+    it('continues an upload that was interrupted', async () => {
+      const data = catalog2025();
+      const options = {
+        table: 'catalogs',
+        ref: data.ref,
+        id: 'velora',
+        version: 1,
+      };
+      const lost = targetOf(() => Promise.reject(new Error('gone')));
+      expect((await upload(lost, data.rljson, options)).ok).toBe(false);
+
+      const again = await uploader.upload(data.rljson, options);
+      expect(again).toMatchObject({
+        ok: true,
+        ref: data.ref,
+        rowsSent: 0,
+        messages: [
+          'Version 1 of "velora" is on the master already, with the same ' +
+            'data. Nothing was sent.',
+        ],
+      });
+      expect(await rowsOf(masterIo, 'revisions')).toHaveLength(1);
+    });
+
+    it('continues the upload of a derived version', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const first = await uploadVersion(catalog2026(), 2);
+      const again = await uploadVersion(
+        catalog2026(),
+        2,
+        await secondUploader(),
+      );
+      expect(again).toMatchObject({
+        ok: true,
+        ref: first.ref,
+        predecessor: catalog2025().ref,
+        rowsSent: 0,
+      });
+    });
+
+    it('does not take the revisions in the data for those of the master', async () => {
+      const data = catalog2025();
+      const revision = hip({
+        table: 'catalogs',
+        id: 'velora',
+        version: 1,
+        predecessor: '',
+        successor: data.ref,
+        timestamp: 1,
+      });
+      const rljson = {
+        ...data.rljson,
+        tableCfgs: {
+          _type: 'tableCfgs',
+          _data: [...catalogCfgs(), hip(revisionsTableCfg('revisions'))],
+        },
+        revisions: { _type: 'revisions', _data: [revision] },
+      } as unknown as Rljson;
+
+      const result = await uploadVersion({ ...data, rljson }, 1);
+      expect(result.messages).toEqual([]);
+      expect(result.rowsSent).toBe(7);
+    });
+
     it('ignores revisions without a version', async () => {
       const unversioned = hip({
         table: 'catalogs',
@@ -433,6 +497,59 @@ describe('upload', () => {
 
       expect(result.ok).toBe(false);
       expect(result.messages[0]).toMatch(/^Version 1 of "velora" is on/);
+    });
+
+    it('sends the data when only the local store has the row it names', async () => {
+      const data = catalog2025();
+      const { local } = targetOf((ref, real) => real(ref));
+      for (const tableCfg of catalogCfgs()) {
+        await local.createOrExtendTable({ tableCfg });
+      }
+      const rows = { ...data.rljson };
+      delete (rows as Record<string, unknown>)['tableCfgs'];
+      await local.write({ data: rows });
+
+      // One row per batch and answer: more rounds than a fixed number
+      const small = uploadLimits({ maxBatchRows: 1 });
+      const target = targetOf(async (ref, real) => {
+        const answer = await real(ref);
+        return { ...answer, missing: answer.missing?.slice(0, 1) };
+      });
+      const result = await upload({ ...target, limits: small }, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        previous: data.ref,
+      });
+
+      expect(result.messages).toEqual([]);
+      expect(result.rowsSent).toBe(6);
+      expect(await new MissingRows(masterIo).holds(data.ref)).toBe(true);
+    });
+
+    it('sends nothing in a check when the data equals the row it names', async () => {
+      await uploadVersion(catalog2025(), 1);
+      const data = catalog2025();
+      const target = targetOf(() => Promise.reject(new Error('announced')));
+      const result = await upload(target, data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        previous: data.ref,
+        check: true,
+      });
+      expect(result.ok).toBe(true);
+    });
+
+    it('refuses an empty name', async () => {
+      const data = catalog2025();
+      const result = await uploader.upload(data.rljson, {
+        table: 'catalogs',
+        ref: data.ref,
+        previous: '',
+      });
+      expect(result.failure).toBe('data');
+      expect(result.messages).toEqual([
+        'The predecessor is empty. Give the hash of a row on the master.',
+      ]);
     });
 
     it('stops when the master lacks the row it names', async () => {
@@ -700,6 +817,45 @@ describe('upload', () => {
       });
     });
 
+    it('rows without a hash', async () => {
+      const data = catalog2025();
+      const rljson = rmhsh(data.rljson as unknown as Json) as Rljson;
+      const result = await uploader.upload(rljson, {
+        table: 'catalogs',
+        ref: undefined as unknown as string,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.failure).toBe('data');
+      expect(result.messages[0]).toContain(
+        '1 rows of table "catalogs" have no hash. ' +
+          'Write the hash of every row into the column "_hash".',
+      );
+    });
+
+    it('data that is no Rljson', async () => {
+      for (const broken of [
+        { catalogs: { _data: [null] } },
+        { catalogs: null },
+        { tableCfgs: null },
+      ]) {
+        const result = await uploader.upload(broken as unknown as Rljson, {
+          table: 'catalogs',
+          ref: 'x',
+        });
+        expect(result.failure).toBe('data');
+        expect(result.messages[0]).toMatch(/^The data is not valid Rljson: /);
+      }
+    });
+
+    it('a table whose rows are no list', async () => {
+      const result = await uploader.upload(
+        { catalogs: { _type: 'cakes', _data: {} } } as unknown as Rljson,
+        { table: 'catalogs', ref: 'x' },
+      );
+      expect(result.failure).toBe('data');
+      expect(result.messages).toHaveLength(1);
+    });
+
     it('a ref the data does not contain', async () => {
       const result = await uploader.upload(catalog2025().rljson, {
         table: 'catalogs',
@@ -912,8 +1068,8 @@ describe('upload', () => {
       });
 
       expect(result.messages).toEqual([
-        `The master still lacks rows under "${data.ref}" after 5 ` +
-          'announcements.',
+        `The master still lacks rows under "${data.ref}" after they were ` +
+          'sent. Try again.',
       ]);
     });
 
@@ -936,7 +1092,7 @@ describe('upload', () => {
       ]);
     });
 
-    it('reports what the master refused', async () => {
+    it('refuses another definition than that of the master', async () => {
       const data = catalog2025();
       await masterIo.createOrExtendTable({
         tableCfg: { ...catalogCfgs()[1]!, isHead: true, _hash: undefined },
@@ -948,9 +1104,15 @@ describe('upload', () => {
       });
 
       expect(result.ok).toBe(false);
-      expect(result.messages[0]).toMatch(
-        /Table "prices" exists with a different definition/,
-      );
+      expect(result.failure).toBe('data');
+      expect(result.messages).toEqual([
+        'The table "prices" has a different definition on the master. ' +
+          'Use the definition of the master.',
+      ]);
+
+      // The refused definition did not reach the local store
+      const local = targetOf((ref, real) => real(ref)).local;
+      expect(await local.tableExists('prices')).toBe(false);
     });
 
     it('turns other errors into a message', async () => {

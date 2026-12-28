@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Demo
+
+- `demo/run.ts` generates a catalog with several model years, uploads each
+  to a master in memory or to a running one, and lists the versions there;
+  see `demo/README.md`.
+
 ### Messages for the one form of `add` and `remove`
 
 - A file with an empty `remove`, or with a derived row that adds and removes
@@ -19,10 +25,13 @@
 - With `previous`, or `--previous` on the command line, the upload is
   derived against the row it names; no revisions are needed. With a
   version, the revision written names that row as its predecessor.
+- The same upload can be run again: it continues after an interruption, and
+  sends nothing when the master holds the version with the same data.
 - **`upload(target, rljson, options)`** runs the same against any
   `UploadTarget`.
 - **`Uploader.connect`** opens the connection to a master by URL and a
-  local SQLite store in a data folder; `close()` ends both.
+  local SQLite store in a data folder, one file per master; `close()` ends
+  both.
 - **`rljson-upload`**, the command line: uploads a JSON file, `--check`
   plans without sending, exit codes `0`, `1` for invalid data and `2` for
   a master that refused or could not be reached. `scripts/build-exe.js`

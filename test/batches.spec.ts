@@ -54,6 +54,17 @@ describe('oversizedRows', () => {
     );
   });
 
+  it('names a row that fits, but not with its table around it', () => {
+    const [row] = rows(1);
+    const bytes = jsonBytes(row!.row);
+    const limits = uploadLimits({ maxRowBytes: bytes, maxBatchBytes: bytes });
+    expect(oversizedRows([row!], limits)).toHaveLength(1);
+
+    const wrapped = jsonBytes(cutBatches([row!], uploadLimits())[0]);
+    const enough = uploadLimits({ maxBatchBytes: wrapped });
+    expect(oversizedRows([row!], enough)).toEqual([]);
+  });
+
   it('is empty when every row fits', () => {
     expect(oversizedRows(rows(2), uploadLimits())).toEqual([]);
   });
@@ -66,13 +77,25 @@ describe('cutBatches', () => {
   });
 
   it('keeps every batch below the byte limit', () => {
-    const limits = uploadLimits({ maxBatchBytes: 1024 + 300 });
+    const limits = uploadLimits({ maxBatchBytes: 450 });
     const batches = cutBatches(rows(6), limits);
     expect(batches.length).toBeGreaterThan(1);
     for (const batch of batches) {
       expect(jsonBytes(batch)).toBeLessThanOrEqual(limits.maxBatchBytes);
     }
     expect(batches.flatMap(tableRows)).toEqual(rows(6));
+  });
+
+  it('counts what wraps the rows of a table with a long name', () => {
+    const tables = Array.from({ length: 60 }, (_, i) =>
+      rows(3, `table${i}`.padEnd(60, 'x')),
+    ).flat();
+    const limits = uploadLimits({ maxBatchBytes: 2000 });
+    const batches = cutBatches(tables, limits);
+    for (const batch of batches) {
+      expect(jsonBytes(batch)).toBeLessThanOrEqual(limits.maxBatchBytes);
+    }
+    expect(batches.flatMap(tableRows)).toEqual(tables);
   });
 
   it('groups the rows of several tables into one batch', () => {

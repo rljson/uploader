@@ -90,9 +90,8 @@ export const runCli = async (
   try {
     return await _run(args, env);
   } catch (error) {
-    const stop = error as CliStop;
-    env.log(stop.message);
-    return stop.code;
+    env.log((error as Error).message);
+    return error instanceof CliStop ? error.code : exitCodes.data;
   }
 };
 
@@ -117,7 +116,9 @@ const _run = async (args: string[], env: CliEnv): Promise<number> => {
   const table = values.table!;
   const ref = values.ref ?? _onlyRef(rljson, table);
   const version =
-    values.version === undefined ? undefined : Number(values.version);
+    values.version === undefined
+      ? undefined
+      : Number(values.version.trim() || NaN);
 
   let uploader: Uploader;
   try {
@@ -186,14 +187,22 @@ const _readRljson = async (env: CliEnv, file: string): Promise<Rljson> => {
       exitCodes.data,
     );
   }
+  let content: unknown;
   try {
-    return JSON.parse(text) as Rljson;
+    content = JSON.parse(text);
   } catch (error) {
     throw new CliStop(
       `The file ${file} is not JSON: ${(error as Error).message}`,
       exitCodes.data,
     );
   }
+  if (content === null || typeof content !== 'object') {
+    throw new CliStop(
+      `The file ${file} holds no Rljson. Name a file with tables.`,
+      exitCodes.data,
+    );
+  }
+  return content as Rljson;
 };
 
 // .............................................................................
@@ -206,7 +215,7 @@ const _onlyRef = (rljson: Rljson, table: string): string => {
       exitCodes.data,
     );
   }
-  return rows[0]!['_hash'] as string;
+  return rows[0]?.['_hash'] as string;
 };
 
 // .............................................................................

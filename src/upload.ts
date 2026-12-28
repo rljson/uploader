@@ -5,7 +5,7 @@
 // found in the LICENSE file in the root of this package.
 
 import { deriveComponent, MissingRows, rowsBetween } from '@rljson/db';
-import { hsh } from '@rljson/hash';
+import { hip, hsh } from '@rljson/hash';
 import { Io, IoTools } from '@rljson/io';
 import { Json } from '@rljson/json';
 import { Revision, Rljson, TableCfg } from '@rljson/rljson';
@@ -132,9 +132,6 @@ class UploadStop extends Error {
   }
 }
 
-/** The most announcements of one ref. */
-const maxAnnouncements = 5;
-
 // .............................................................................
 /**
  * The table definition of a revisions table, with the column `version`.
@@ -177,6 +174,18 @@ const _tableCfgs = async (io: Io): Promise<Map<string, TableCfg>> =>
 
 // .............................................................................
 /**
+ * The hash of a table definition, computed again.
+ * @param cfg - The definition.
+ * @returns The hash.
+ */
+const _hashOf = (cfg: TableCfg): string =>
+  hip(structuredClone(cfg), {
+    updateExistingHashes: true,
+    throwOnWrongHashes: false,
+  })._hash as string;
+
+// .............................................................................
+/**
  * A copy of an object without its hash.
  * @param object - The object.
  * @returns The copy.
@@ -185,6 +194,37 @@ const _withoutHash = (object: object): Record<string, unknown> => {
   const copy: Record<string, unknown> = { ...object };
   delete copy['_hash'];
   return copy;
+};
+
+// .............................................................................
+/**
+ * The table definitions in the data.
+ * @param rljson - The data.
+ * @returns The definitions, empty when the data has none.
+ */
+const _cfgsOf = (rljson: Rljson): TableCfg[] =>
+  (rljson['tableCfgs'] as { _data?: TableCfg[] } | undefined)?._data ?? [];
+
+// .............................................................................
+/**
+ * Names the tables with rows that carry no hash: rows are found by it.
+ * @param rljson - The data.
+ * @returns One sentence per table.
+ */
+const _rowsWithoutHash = (rljson: Rljson): string[] => {
+  const messages: string[] = [];
+  for (const [key, table] of Object.entries(rljson)) {
+    if (key.startsWith('_')) continue;
+    const rows = (table as { _data?: Json[] })._data;
+    if (!Array.isArray(rows)) continue;
+    const count = rows.filter((row) => !row['_hash']).length;
+    if (count === 0) continue;
+    messages.push(
+      `${count} rows of table "${key}" have no hash. ` +
+        'Write the hash of every row into the column "_hash".',
+    );
+  }
+  return messages;
 };
 
 // .............................................................................
@@ -198,9 +238,7 @@ const _withoutHash = (object: object): Record<string, unknown> => {
  * @returns The linked data; the data itself is not changed.
  */
 const _linked = (rljson: Rljson): Rljson => {
-  const cfgs = (rljson['tableCfgs'] as { _data?: TableCfg[] } | undefined)
-    ?._data;
-  const byKey = new Map((cfgs ?? []).map((cfg) => [cfg.key, cfg._hash]));
+  const byKey = new Map(_cfgsOf(rljson).map((cfg) => [cfg.key, cfg._hash]));
   // The hash of the data would no longer match either
   const linked = _withoutHash(rljson);
   for (const [key, table] of Object.entries(rljson)) {
@@ -225,6 +263,7 @@ class Upload {
   private _rowsPlanned = 0;
   private _bytesPlanned = 0;
   private readonly _revisionsTable: string;
+  private readonly _tablesCreated = new Set<string>();
 
   constructor(
     private readonly _target: UploadTarget,
@@ -238,22 +277,38 @@ class Upload {
     const { table, ref } = this._options;
 
     await this._check(rljson);
+    await this._checkDefinitions(rljson);
     await this._import(rljson);
 
-    const predecessor = await this._predecessor();
+    const { predecessor, uploaded } = await this._predecessor();
     if (predecessor !== undefined) await this._syncDown(predecessor);
 
     const derived =
       predecessor === undefined
         ? ref
         : await this._derive(table, predecessor, ref);
-    if (derived === predecessor) {
+    if (uploaded !== undefined && derived !== uploaded) {
+      throw new UploadStop(
+        `Version ${this._options.version} of "${this._options.id}" is on ` +
+          `the master already ("${uploaded}"). Upload a new version.`,
+      );
+    }
+    if (uploaded !== undefined || derived === predecessor) {
+      // The master may still lack rows: an earlier upload was interrupted, or
+      // the local store knows the predecessor from somewhere else
+      if (!this._options.check) await this._announce(derived);
+      const why =
+        uploaded === undefined
+          ? `The data equals its predecessor "${predecessor}".`
+          : `Version ${this._options.version} of "${this._options.id}" is ` +
+            'on the master already, with the same data.';
       return {
-        ...this._result(true, [
-          `The data equals its predecessor "${predecessor}". Nothing was sent.`,
-        ]),
+        ...this._result(
+          true,
+          this._rowsSent > 0 ? [] : [`${why} Nothing was sent.`],
+        ),
         ref: derived,
-        predecessor,
+        ...(predecessor === undefined ? {} : { predecessor }),
       };
     }
 
@@ -318,13 +373,21 @@ class Upload {
    * @param rljson - The data.
    */
   private async _check(rljson: Rljson) {
-    const { table, ref, version, id } = this._options;
+    const { table, ref, version, id, previous } = this._options;
 
-    const linked = _linked(rljson);
-    const invalid = validationMessages({
-      ...(await validate(linked)),
-      upload: dataErrors(linked),
-    });
+    let invalid: string[];
+    try {
+      invalid = _rowsWithoutHash(rljson);
+      if (invalid.length === 0) {
+        const linked = _linked(rljson);
+        invalid = validationMessages({
+          ...(await validate(linked)),
+          upload: dataErrors(linked),
+        });
+      }
+    } catch (error) {
+      invalid = [`The data is not valid Rljson: ${_messageOf(error)}`];
+    }
     if (invalid.length > 0) throw new UploadStop(invalid.join('\n'), 'data');
 
     const rows = (rljson[table] as { _data?: Json[] } | undefined)?._data;
@@ -343,7 +406,7 @@ class Upload {
           'data',
         );
       }
-      if (id === undefined) {
+      if (!id) {
         throw new UploadStop(
           'A version needs the id the revisions name, e.g. "velora-cars". ' +
             'Give the option id.',
@@ -352,7 +415,36 @@ class Upload {
       }
     }
 
+    if (previous === '') {
+      throw new UploadStop(
+        'The predecessor is empty. Give the hash of a row on the master.',
+        'data',
+      );
+    }
+
     this._refuseOversized(tableRows(rljson));
+  }
+
+  // ...........................................................................
+  /**
+   * Stops when a table has another definition on the master, before the data
+   * reaches the local store: a store cannot take a definition back.
+   * @param rljson - The data.
+   */
+  private async _checkDefinitions(rljson: Rljson) {
+    const onMaster = await _tableCfgs(this._target.hub);
+    const different = _cfgsOf(rljson)
+      // The revisions in the data stay local
+      .filter(({ key, type }) => type !== 'revisions' && onMaster.has(key))
+      .filter((cfg) => _hashOf(cfg) !== _hashOf(onMaster.get(cfg.key)!))
+      .map(
+        ({ key }) =>
+          `The table "${key}" has a different definition on the master. ` +
+          'Use the definition of the master.',
+      );
+    if (different.length > 0) {
+      throw new UploadStop(different.join('\n'), 'data');
+    }
   }
 
   // ...........................................................................
@@ -374,9 +466,7 @@ class Upload {
    */
   private async _import(rljson: Rljson) {
     const { local } = this._target;
-    const cfgs = (rljson['tableCfgs'] as { _data?: TableCfg[] } | undefined)
-      ?._data;
-    for (const tableCfg of cfgs ?? []) {
+    for (const tableCfg of _cfgsOf(rljson)) {
       await local.createOrExtendTable({ tableCfg });
     }
 
@@ -391,39 +481,57 @@ class Upload {
   // ...........................................................................
   /**
    * Finds the predecessor: the option previous, or else the successor of the
-   * revision with the next lower version. Stops when the version is on the
-   * master already.
-   * @returns The ref of the predecessor, or undefined.
+   * revision with the next lower version. When the version is on the master
+   * already, it is the predecessor of that revision.
+   * @returns The ref of the predecessor, if any, and the ref the master has
+   *   as this version, if any.
    */
-  private async _predecessor(): Promise<string | undefined> {
-    const { table, id, version, previous } = this._options;
-    if (version === undefined) return previous;
+  private async _predecessor(): Promise<{
+    predecessor?: string;
+    uploaded?: string;
+  }> {
+    const { version, previous } = this._options;
+    if (version === undefined) return { predecessor: previous };
 
-    const { hub } = this._target;
-    if (!(await hub.tableExists(this._revisionsTable))) return previous;
-
-    const result = await hub.readRows({
-      table: this._revisionsTable,
-      where: { table, id: id! },
-    });
-    const revisions = (
-      result[this._revisionsTable]!._data as unknown as Revision[]
-    ).filter((revision) => typeof revision.version === 'number');
+    // Reads through the master reach the local store too, and the data can
+    // hold revisions: those are not on the master
+    const { hub, local } = this._target;
+    const own = new Set((await this._revisions(local)).map((r) => r._hash));
+    const revisions = (await this._revisions(hub)).filter(
+      (revision) => !own.has(revision._hash),
+    );
 
     const same = revisions.find((revision) => revision.version === version);
     if (same) {
-      throw new UploadStop(
-        `Version ${version} of "${id}" is on the master already ` +
-          `("${same.successor}"). Upload a new version.`,
-      );
+      return {
+        predecessor: same.predecessor || undefined,
+        uploaded: same.successor,
+      };
     }
-
-    if (previous !== undefined) return previous;
+    if (previous !== undefined) return { predecessor: previous };
 
     const lower = revisions
       .filter((revision) => revision.version! < version)
       .sort((a, b) => b.version! - a.version!);
-    return lower[0]?.successor;
+    return { predecessor: lower[0]?.successor };
+  }
+
+  // ...........................................................................
+  /**
+   * The revisions of the uploaded id that have a version.
+   * @param io - The store to read.
+   * @returns The revisions.
+   */
+  private async _revisions(io: Io): Promise<Revision[]> {
+    const { table, id } = this._options;
+    if (!(await io.tableExists(this._revisionsTable))) return [];
+    const result = await io.readRows({
+      table: this._revisionsTable,
+      where: { table, id: id! },
+    });
+    return (
+      result[this._revisionsTable]!._data as unknown as Revision[]
+    ).filter((revision) => typeof revision.version === 'number');
   }
 
   // ...........................................................................
@@ -550,8 +658,9 @@ class Upload {
    */
   private async _createTables(rows: TableRow[]) {
     const cfgs = await _tableCfgs(this._target.local);
-    const tables = new Set(rows.map(({ table }) => table));
-    for (const table of tables) {
+    for (const { table } of rows) {
+      if (this._tablesCreated.has(table)) continue;
+      this._tablesCreated.add(table);
       await this._target.hub.createOrExtendTable({
         tableCfg: cfgs.get(table)!,
       });
@@ -574,11 +683,12 @@ class Upload {
   // ...........................................................................
   /**
    * Announces the ref until the master holds it, sending what it reports
-   * missing.
+   * missing. Stops when it reports only rows it was sent already.
    * @param ref - The ref.
    */
   private async _announce(ref: string) {
-    for (let round = 0; round < maxAnnouncements; round++) {
+    const reported = new Set<string>();
+    for (;;) {
       const answer = await this._target.announce(ref);
       if (answer.held) return;
       if (answer.error !== undefined) {
@@ -586,13 +696,23 @@ class Upload {
           `The master did not take "${ref}": ${answer.error}`,
         );
       }
-      // Not held and no error: the master names what is missing.
-      await this._sendMissing(answer.missing!);
+      // Not held and no error: the master names what is missing. Only a row
+      // in no table comes without one: it is the uploaded row.
+      const missing = answer
+        .missing!.map(({ table, hash }) => ({
+          table: table ?? this._options.table,
+          hash,
+        }))
+        .filter(({ table, hash }) => !reported.has(`${table}/${hash}`));
+      if (missing.length === 0) {
+        throw new UploadStop(
+          `The master still lacks rows under "${ref}" after they were sent. ` +
+            'Try again.',
+        );
+      }
+      for (const { table, hash } of missing) reported.add(`${table}/${hash}`);
+      await this._sendMissing(missing);
     }
-    throw new UploadStop(
-      `The master still lacks rows under "${ref}" after ` +
-        `${maxAnnouncements} announcements.`,
-    );
   }
 
   // ...........................................................................
@@ -600,19 +720,20 @@ class Upload {
    * Sends the rows the master reported missing, from the local store.
    * @param missing - The missing rows.
    */
-  private async _sendMissing(missing: NonNullable<GateAnswer['missing']>) {
+  private async _sendMissing(missing: { table: string; hash: string }[]) {
     const { local } = this._target;
     const cfgs = await _tableCfgs(local);
     const rows: TableRow[] = [];
     for (const { table, hash } of missing) {
       const result = await local.readRowsByHashes!({
-        table: table!,
+        table,
         hashes: [hash],
       });
-      for (const row of result[table!]!._data) {
-        rows.push({ table: table!, type: cfgs.get(table!)!.type, row });
+      for (const row of result[table]!._data) {
+        rows.push({ table, type: cfgs.get(table)!.type, row });
       }
     }
+    await this._createTables(rows);
     await this._send(rows);
   }
 }

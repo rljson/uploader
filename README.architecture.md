@@ -57,9 +57,19 @@ rows and bytes sent so far.
   and carriage return, and broken Unicode; keys starting with `_` are not
   refused here
 - `previous` names the predecessor directly and wins over the revisions:
-  Rljson data need not have revisions. A version the master has is still
-  refused, and the revision written names `previous` as its predecessor
-- The data equal to its predecessor sends nothing and writes no revision
+  Rljson data need not have revisions. The revision
+  written names `previous` as its predecessor
+- A version the master has is derived against the predecessor of its revision.
+  The same ref continues that upload: it is announced again, and only what the
+  master reports missing is sent. Another ref is refused
+- The data equal to its predecessor writes no revision; it is announced too,
+  because the local store can know a predecessor the master lacks
+- The announcements end when the master holds everything or reports only rows
+  it was sent already
+- A definition that differs from that of the master is refused before the data
+  reaches the local store, which could not take it back
+- Every master has its own file in the data folder: a connected client serves
+  its local store to the master
 - The revision row is sent with the last batch, before the announcement,
   so a relayed ref always has its revision on the master
 - Reading the predecessor down stops only when nothing is missing or the
@@ -67,7 +77,8 @@ rows and bytes sent so far.
 - The revision row is sent, but never kept in the local store: a read
   through the master reaches its connected clients too, so a revision kept
   locally would look like one the master has, and a check or a failed
-  upload would block the next upload of the same version
+  upload would block the next upload of the same version. Revisions that come
+  with the data are told apart from those of the master by their hash
 - `check` runs every step up to the plan, reading from the master, and
   sends nothing; `rowsPlanned` and `bytesPlanned` are what the upload would
   send

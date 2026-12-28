@@ -5,8 +5,10 @@
 // found in the LICENSE file in the root of this package.
 
 import { BsMem } from '@rljson/bs';
+import { hsh } from '@rljson/hash';
 import { createSocketPair, Io, IoMem } from '@rljson/io';
 import { IoSqliteNode } from '@rljson/io-sqlite-node';
+import { Json } from '@rljson/json';
 import { Rljson, Route } from '@rljson/rljson';
 import {
   Client,
@@ -38,6 +40,9 @@ export interface UploaderOptions {
   limits?: ServerUploadOptions;
 }
 
+/** The socket.io path of a master that names no other. */
+const defaultPath = '/socket.io';
+
 // .............................................................................
 /** Where {@link Uploader.connect} finds the master. */
 export interface ConnectOptions {
@@ -52,7 +57,7 @@ export interface ConnectOptions {
 
   /**
    * The folder of the local SQLite store, created when missing. It keeps
-   * the predecessors read down for the next upload. Default: a store in
+   * the predecessors read down for the next upload, in one file per master. Default: a store in
    * memory.
    */
   dataDir?: string;
@@ -64,8 +69,19 @@ export interface ConnectOptions {
   timeoutMs?: number;
 }
 
-/** The file of the local store in the data folder. */
-export const localStoreFile = 'uploader.sqlite';
+/**
+ * The file of the local store in the data folder. Every master has its own: a
+ * connected client serves its local store to the master, and must not serve
+ * it the data of another one.
+ * @param options - The master, its route and path.
+ * @returns The name of the file.
+ */
+export const localStoreFile = (
+  options: Pick<ConnectOptions, 'master' | 'route' | 'path'>,
+): string => {
+  const { master, route, path = defaultPath } = options;
+  return `uploader-${hsh<Json>({ master, route, path })._hash}.sqlite`;
+};
 
 // #############################################################################
 /**
@@ -99,13 +115,13 @@ export class Uploader {
     const local = dataDir === undefined ? await _openIo() : new IoSqliteNode();
     if (local instanceof IoSqliteNode) {
       mkdirSync(dataDir!, { recursive: true });
-      local.dbFileName = resolve(dataDir!, localStoreFile);
+      local.dbFileName = resolve(dataDir!, localStoreFile(options));
       await local.init();
       await local.isReady();
     }
 
     const socket = connectSocket(master, {
-      path: options.path ?? '/socket.io',
+      path: options.path ?? defaultPath,
       transports: ['websocket'],
       reconnection: false,
       timeout: timeoutMs,
@@ -116,11 +132,18 @@ export class Uploader {
       await local.close();
     };
 
+    const client = new Client(
+      new SocketIoBridge(socket),
+      local,
+      new BsMem(),
+      route,
+    );
     try {
       await new Promise<void>((done, fail) => {
         socket.once('connect', () => done());
         socket.once('connect_error', (error) => fail(error));
       });
+      await client.init();
     } catch (error) {
       await closeAll();
       throw new Error(
@@ -128,14 +151,6 @@ export class Uploader {
         { cause: error },
       );
     }
-
-    const client = new Client(
-      new SocketIoBridge(socket),
-      local,
-      new BsMem(),
-      route,
-    );
-    await client.init();
 
     const uploader = new Uploader({ client, local, limits: options.limits });
     uploader._close = async () => {
