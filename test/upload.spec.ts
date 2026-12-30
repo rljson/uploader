@@ -9,12 +9,19 @@ import { MissingRows } from '@rljson/db';
 import { hip, rmhsh } from '@rljson/hash';
 import { createSocketPair, Io, IoMem } from '@rljson/io';
 import { Json } from '@rljson/json';
-import { Layer, Revision, Rljson, Route, TableCfg } from '@rljson/rljson';
+import {
+  createRevisionsTableCfg,
+  Layer,
+  Revision,
+  Rljson,
+  Route,
+  TableCfg,
+} from '@rljson/rljson';
 import { Client, GateAnswer, Server, uploadLimits } from '@rljson/server';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { revisionsTableCfg, upload, UploadTarget } from '../src/upload.ts';
+import { upload, UploadTarget } from '../src/upload.ts';
 import { Uploader } from '../src/uploader.ts';
 import { expectGolden } from './setup/goldens.ts';
 import {
@@ -297,7 +304,7 @@ describe('upload', () => {
         ...data.rljson,
         tableCfgs: {
           _type: 'tableCfgs',
-          _data: [...catalogCfgs(), hip(revisionsTableCfg('revisions'))],
+          _data: [...catalogCfgs(), hip(createRevisionsTableCfg())],
         },
         revisions: { _type: 'revisions', _data: [revision] },
       } as unknown as Rljson;
@@ -977,7 +984,7 @@ describe('upload', () => {
   describe('a master that lacks the predecessor', () => {
     const revisionTo = async (successor: string) => {
       await masterIo.createOrExtendTable({
-        tableCfg: revisionsTableCfg('revisions'),
+        tableCfg: createRevisionsTableCfg(),
       });
       await masterIo.write({
         data: {
@@ -1145,15 +1152,6 @@ describe('upload', () => {
 
       expect(result.messages).toEqual(['undefined']);
     });
-  });
-});
-
-// .............................................................................
-describe('revisionsTableCfg', () => {
-  it('has a version column', () => {
-    const cfg = revisionsTableCfg('catalogRevisions');
-    expect(cfg.key).toBe('catalogRevisions');
-    expect(cfg.columns.map((column) => column.key)).toContain('version');
   });
 });
 

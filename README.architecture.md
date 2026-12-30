@@ -16,7 +16,7 @@ found in the LICENSE file in the root of this package.
 | `src/cli.ts`           | `runCli(args, env)`: the command line, its options, exit codes and report; `CliEnv` lets tests replace files, output and the connection          |
 | `src/bin.ts`           | The program `rljson-upload` (field `bin`): `runCli` on the arguments of the process                                                              |
 | `scripts/build-exe.js` | Bundles `src/bin.ts` into one CommonJS file and builds a Node single executable from it, `exe/rljson-upload`                                     |
-| `src/upload.ts`        | `upload(target, rljson, options)`: the steps of one upload against an `UploadTarget` (`hub`, `local`, `announce`, `limits`); `revisionsTableCfg` |
+| `src/upload.ts`        | `upload(target, rljson, options)`: the steps of one upload against an `UploadTarget` (`hub`, `local`, `announce`, `limits`)                      |
 | `src/batches.ts`       | `tableRows`, `oversizedRows`, `cutBatches`: rows with their tables, the size check and the batches below the limits                              |
 | `src/data-check.ts`    | `dataErrors`: fields missing in components rows and characters not allowed, the checks the validator leaves open                                 |
 | `src/messages.ts`      | `validationMessages`: the errors of `@rljson/validate` and `dataErrors` as plain sentences, checked by goldens                                   |

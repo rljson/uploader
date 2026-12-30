@@ -21,7 +21,8 @@
   master lacks in bounded batches and announces the ref until the master
   answers `held`.
 - With a `version` and an `id`, the predecessor is the revision with the
-  next lower version, and a revision row with the version is written.
+  next lower version, and a revision row with the version is written. Its
+  table takes `createRevisionsTableCfg()` of `@rljson/rljson`.
 - With `previous`, or `--previous` on the command line, the upload is
   derived against the row it names; no revisions are needed. With a
   version, the revision written names that row as its predecessor.

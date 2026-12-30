@@ -8,7 +8,12 @@ import { deriveComponent, MissingRows, rowsBetween } from '@rljson/db';
 import { hip, hsh } from '@rljson/hash';
 import { Io, IoTools } from '@rljson/io';
 import { Json } from '@rljson/json';
-import { Revision, Rljson, TableCfg } from '@rljson/rljson';
+import {
+  createRevisionsTableCfg,
+  Revision,
+  Rljson,
+  TableCfg,
+} from '@rljson/rljson';
 import { GateAnswer, UploadLimits } from '@rljson/server';
 import { validate } from '@rljson/validate';
 
@@ -131,37 +136,6 @@ class UploadStop extends Error {
     super(message);
   }
 }
-
-// .............................................................................
-/**
- * The table definition of a revisions table, with the column `version`.
- * @param key - The key of the table.
- * @returns The definition.
- */
-export const revisionsTableCfg = (key: string): TableCfg => {
-  const column = (name: string, type: 'string' | 'number') => ({
-    key: name,
-    type,
-    titleLong: name,
-    titleShort: name,
-  });
-  return {
-    key,
-    type: 'revisions',
-    columns: [
-      column('_hash', 'string'),
-      column('table', 'string'),
-      column('predecessor', 'string'),
-      column('successor', 'string'),
-      column('timestamp', 'number'),
-      column('id', 'string'),
-      column('version', 'number'),
-    ],
-    isHead: false,
-    isRoot: false,
-    isShared: true,
-  };
-};
 
 // .............................................................................
 /**
@@ -630,7 +604,7 @@ class Upload {
     const { local } = this._target;
     if (!(await local.tableExists(this._revisionsTable))) {
       await local.createOrExtendTable({
-        tableCfg: revisionsTableCfg(this._revisionsTable),
+        tableCfg: createRevisionsTableCfg(this._revisionsTable),
       });
     }
 

@@ -27,7 +27,7 @@
       "server": "Client (peerStores.io, announce), SocketIoBridge for connect, Server and uploadLimits for the example, GateAnswer",
       "io": "Io, IoTools.tableCfgs, IoMem and createSocketPair for the example",
       "validate": "validate",
-      "rljson": "Rljson, Revision, TableCfg, Route",
+      "rljson": "Rljson, Revision, TableCfg, createRevisionsTableCfg, Route",
       "hash": "hsh for the revision row",
       "bs": "BsMem for the example and the connection",
       "io-sqlite-node": "IoSqliteNode: the local store in the data folder",
